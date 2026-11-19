@@ -5,6 +5,7 @@ import { Loader2, AlertTriangle, TrendingUp, DollarSign, PackageCheck, FilePlus,
 import InventoryPurchaseForm from './InventoryPurchaseForm';
 import StockAdjustmentModal from './StockAdjustmentModal';
 import BarcodeScannerModal from '../../components/BarcodeScannerModal';
+import { matchesAnyField } from '../../utils/search';
 
 // Mock user role for demonstration (ideally comes from context)
 const currentUser = { role: 'Admin' };
@@ -45,10 +46,7 @@ export default function InventoryStock() {
     const isLogistics = currentUser.role === 'Logística';
 
     const filteredProducts = products.filter(p => {
-        const matchesSearch =
-            p.name.toLowerCase().includes(search.toLowerCase()) ||
-            p.sku.toLowerCase().includes(search.toLowerCase()) ||
-            (p.barcode && p.barcode.toLowerCase().includes(search.toLowerCase()));
+        const matchesSearch = matchesAnyField(search, [p.name, p.sku, p.barcode]);
 
         const matchesCategory = categoryFilter === '' || p.category_id?.toString() === categoryFilter;
 
@@ -58,18 +56,48 @@ export default function InventoryStock() {
     const totalValue = filteredProducts.reduce((acc, p) => acc + (p.current_stock * p.cost_price), 0);
     const lowStockItems = filteredProducts.filter(p => p.current_stock <= p.min_stock).length;
 
-    const exportToCSV = async () => {
+    const exportToCSV = () => {
+        if (filteredProducts.length === 0) {
+            toast.error("No hay productos para exportar.");
+            return;
+        }
         try {
-            const params: any = {};
-            if (categoryFilter) params.category_id = categoryFilter;
-            if (search) params.query = search;
-
             toast.info("Generando reporte...");
-            await inventoryApi.exportStock(params);
+            const headers = ["SKU", "Producto", "Categoría", "Stock Actual", "Stock Mínimo", "Costo Unit", "Valor Total"];
+            const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const rows = filteredProducts.map((p: any) => {
+                const catName = p.category
+                    ? (p.category.parent ? `${p.category.parent.name} > ${p.category.name}` : p.category.name)
+                    : '---';
+                const stock = Number(p.current_stock ?? 0);
+                const cost = Number(p.cost_price ?? 0);
+                return [
+                    p.sku || '',
+                    p.name || '',
+                    catName,
+                    stock,
+                    p.min_stock ?? 0,
+                    cost.toFixed(2),
+                    (stock * cost).toFixed(2)
+                ];
+            });
+            const csvContent = '\uFEFF' + [
+                headers.map(escapeCell).join(','),
+                ...rows.map(r => r.map(escapeCell).join(','))
+            ].join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `stock_actual_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
             toast.success("Reporte descargado exitosamente.");
         } catch (err) {
             console.error(err);
-            toast.error("Error al exportar. Verifique su sesión.");
+            toast.error("Error al exportar reporte.");
         }
     };
 

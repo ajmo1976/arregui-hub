@@ -8,6 +8,7 @@ import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
 import UserForm from './UserForm';
 import RoleManagement from './RoleManagement';
+import { matchesAnyField } from '../../utils/search';
 
 export default function ClientView() {
     const [users, setUsers] = useState<any[]>([]);
@@ -54,10 +55,14 @@ export default function ClientView() {
     }, []);
 
     const filteredUsers = users.filter(u => {
-        const matchesSearch = u.first_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            u.last_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            u.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            u.role_name?.toLowerCase().includes(searchQuery.toLowerCase());
+        const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim();
+        const matchesSearch = matchesAnyField(searchQuery, [
+            u.first_name,
+            u.last_name,
+            fullName,
+            u.email,
+            u.role_name
+        ]);
             
         const matchesRole = roleFilter ? u.role_name === roleFilter : true;
         const matchesStatus = statusFilter ? (statusFilter === 'active' ? u.is_active : !u.is_active) : true;

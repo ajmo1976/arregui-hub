@@ -3,6 +3,7 @@ import { Plus, ArrowDownCircle, ArrowUpCircle, History, Filter, Loader2, Warehou
 import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
 import StockAdjustmentModal from './StockAdjustmentModal';
+import { matchesAnyField } from '../../utils/search';
 
 export default function InventoryMovements() {
     const [movements, setMovements] = useState<any[]>([]);
@@ -33,13 +34,14 @@ export default function InventoryMovements() {
     }, []);
 
     const filteredMovements = movements.filter(m => {
-        const matchesSearch =
-            m.product_name.toLowerCase().includes(search.toLowerCase()) ||
-            (m.product_sku && m.product_sku.toLowerCase().includes(search.toLowerCase())) ||
-            (m.product_barcode && m.product_barcode.toLowerCase().includes(search.toLowerCase())) ||
-            m.source.toLowerCase().includes(search.toLowerCase()) ||
-            (m.reason?.name && m.reason.name.toLowerCase().includes(search.toLowerCase())) ||
-            (m.observations && m.observations.toLowerCase().includes(search.toLowerCase()));
+        const matchesSearch = matchesAnyField(search, [
+            m.product_name,
+            m.product_sku,
+            m.product_barcode,
+            m.source,
+            m.reason?.name,
+            m.observations
+        ]);
 
         // Use product relation to check category if available
         const matchesCategory = categoryFilter === '' || m.product?.category_id?.toString() === categoryFilter;
@@ -47,18 +49,47 @@ export default function InventoryMovements() {
         return matchesSearch && matchesCategory;
     });
 
-    const exportToCSV = async () => {
+    const exportToCSV = () => {
+        if (filteredMovements.length === 0) {
+            toast.error("No hay movimientos para exportar.");
+            return;
+        }
         try {
-            const params: any = {};
-            if (categoryFilter) params.category_id = categoryFilter;
-            if (search) params.query = search;
-
             toast.info("Generando reporte...");
-            await inventoryApi.exportMovements(params);
+            const headers = ["Fecha", "Tipo", "Origen/Motivo", "Producto", "Depósito", "Cantidad", "Usuario"];
+            const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const rows = filteredMovements.map((m: any) => {
+                const catName = m.product?.category
+                    ? (m.product.category.parent ? `${m.product.category.parent.name} > ${m.product.category.name}` : m.product.category.name)
+                    : '---';
+                const dateStr = m.timestamp ? new Date(m.timestamp).toLocaleString('es-ES') : '';
+                return [
+                    dateStr,
+                    m.type || '',
+                    m.reason?.name || m.source || '',
+                    `[${catName}] ${m.product_name || 'N/A'}`,
+                    m.warehouse_name || 'N/A',
+                    `${m.type === 'Entrada' ? '+' : '-'}${m.quantity ?? 0}`,
+                    m.user_name || 'Admin'
+                ];
+            });
+            const csvContent = '\uFEFF' + [
+                headers.map(escapeCell).join(','),
+                ...rows.map(r => r.map(escapeCell).join(','))
+            ].join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `movimientos_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
             toast.success("Reporte descargado exitosamente.");
         } catch (err) {
             console.error(err);
-            toast.error("Error al exportar. Verifique su sesión.");
+            toast.error("Error al exportar reporte.");
         }
     };
 

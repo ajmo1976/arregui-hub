@@ -13,6 +13,7 @@ import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
 import CateringMenuForm from './CateringMenuForm';
 import CateringCategoryManager from './CateringCategoryManager';
+import { matchesAnyField } from '../../utils/search';
 
 export default function MenuManagement() {
     const [menus, setMenus] = useState<any[]>([]);
@@ -58,8 +59,7 @@ export default function MenuManagement() {
     }, []);
 
     const filteredMenus = menus.filter(m => {
-        const matchesSearch = m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            m.sku.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesSearch = matchesAnyField(searchTerm, [m.name, m.sku, m.description]);
         const matchesCategory = categoryFilter === '' || m.category_id?.toString() === categoryFilter;
         return matchesSearch && matchesCategory;
     });

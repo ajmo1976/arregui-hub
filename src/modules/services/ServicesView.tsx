@@ -23,6 +23,7 @@ import MenuManagement from './MenuManagement';
 import ServiceDetailView from './ServiceDetailView';
 import { useAuthStore } from '../../hooks/useAuth';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { normalizeSearchText } from '../../utils/search';
 
 // Helper functions for timezone-neutral date manipulation
 const getNeutralDateString = (dateStr: string) => {
@@ -1222,13 +1223,6 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
             }
         }
     }, [initialSelectedEventId, events, onClearRoute]);
-
-    const normalizeSearchText = (text?: string | null): string =>
-        (text ?? '')
-            .toString()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
 
     const passDetailFilters = (d: any) => {
         if (filterDate && getNeutralDateString(d.service_date) !== filterDate) {

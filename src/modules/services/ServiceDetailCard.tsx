@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { UtensilsCrossed, Search, CheckCircle2, Minus, Plus, Package, Check } from 'lucide-react';
 import { inventoryApi } from '../../services/api';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { matchesAnyField } from '../../utils/search';
 
 interface ServiceDetailCardProps {
     index: number;
@@ -153,7 +154,7 @@ export default function ServiceDetailCard({ index, data, onChange }: ServiceDeta
     };
 
     const filteredProducts = products.filter(p => {
-        const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesSearch = matchesAnyField(searchTerm, [p.name, p.sku]);
         const matchesCategory = selectedCategory ? String(p.category_id) === selectedCategory : true;
         return matchesSearch && matchesCategory;
     });

@@ -28,6 +28,7 @@ import MultiTypeRecordForm from './MultiTypeRecordForm';
 import SingleRecordEditForm from './SingleRecordEditForm';
 import WeeklyPlanning from './WeeklyPlanning';
 import { AreaChart, Area, ResponsiveContainer } from 'recharts';
+import { matchesAnyField } from '../../utils/search';
 import { useCurrency } from '../../contexts/CurrencyContext';
 
 const parseObservations = (obs: string) => {
@@ -900,7 +901,7 @@ export default function DailyRecordsView() {
         try {
             setLoading(true);
             const [logsRes, eventsRes, pricesRes] = await Promise.all([
-                inventoryApi.getDailyLogs(searchTerm, undefined, 1000),
+                inventoryApi.getDailyLogs(undefined, undefined, 1000),
                 inventoryApi.getServiceEvents(1000),
                 inventoryApi.getMealPrices().catch(() => ({ data: [] }))
             ]);
@@ -1061,12 +1062,6 @@ export default function DailyRecordsView() {
         );
     }
 
-    const sortedLogs = Array.isArray(logs) ? [...logs].sort((a, b) => b.log_date.localeCompare(a.log_date)) : [];
-    const filteredLogs = sortedLogs.filter(log => {
-        if (!log.log_date || !log.log_date.includes(searchTerm)) return false;
-        return log.category_id === null || log.category_id === undefined;
-    });
-
     const formatDate = (dateStr: string) => {
         try {
             const date = new Date(dateStr + 'T12:00:00');
@@ -1079,6 +1074,13 @@ export default function DailyRecordsView() {
             return dateStr;
         }
     };
+
+    const sortedLogs = Array.isArray(logs) ? [...logs].sort((a, b) => b.log_date.localeCompare(a.log_date)) : [];
+    const filteredLogs = sortedLogs.filter(log => {
+        if (!log.log_date) return false;
+        if (!matchesAnyField(searchTerm, [log.log_date, formatDate(log.log_date), log.observations])) return false;
+        return log.category_id === null || log.category_id === undefined;
+    });
 
     // Stats calculation for the cards
     const totalLunch = logs.reduce((acc, curr) => acc + (curr.lunch_sold || 0), 0);
@@ -1470,7 +1472,7 @@ export default function DailyRecordsView() {
                                                     if (ev.details) {
                                                         ev.details.forEach((d: any) => {
                                                             const date = d.service_date.substring(0,10);
-                                                            if (searchTerm && !date.includes(searchTerm)) return;
+                                                            if (searchTerm && !matchesAnyField(searchTerm, [date, formatDate(date), d.observations, ev.title])) return;
 
                                                             const category = getDetailCategory(d, ev);
                                                             if (category !== activeListTab) return;
@@ -1493,7 +1495,7 @@ export default function DailyRecordsView() {
 
                                                 logs.forEach((log: any) => {
                                                     const date = log.log_date ? log.log_date.substring(0, 10) : '';
-                                                    if (!date || (searchTerm && !date.includes(searchTerm))) return;
+                                                    if (!date || (searchTerm && !matchesAnyField(searchTerm, [date, formatDate(date), log.observations]))) return;
 
                                                     let logCat = 'other';
                                                     if (log.category_id === 3) logCat = 'cep';

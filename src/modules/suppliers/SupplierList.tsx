@@ -5,6 +5,7 @@ import { inventoryApi, BACKEND_URL } from '../../services/api';
 import { toast } from 'sonner';
 import SupplierForm from './SupplierForm';
 import SupplierDetail from './SupplierDetail';
+import { matchesAnyField } from '../../utils/search';
 
 export default function SupplierList() {
     const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -17,7 +18,7 @@ export default function SupplierList() {
     const fetchSuppliers = async () => {
         setLoading(true);
         try {
-            const res = await inventoryApi.getProviders(searchQuery);
+            const res = await inventoryApi.getProviders('', 1000);
             setSuppliers(res.data);
         } catch (err) {
             toast.error('Error al cargar proveedores');
@@ -27,16 +28,61 @@ export default function SupplierList() {
     };
 
     useEffect(() => {
-        const timer = setTimeout(() => {
-            fetchSuppliers();
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [searchQuery]);
+        fetchSuppliers();
+    }, []);
 
-    const handleExport = async () => {
+    const filteredSuppliers = suppliers.filter(s =>
+        matchesAnyField(searchQuery, [
+            s.name,
+            s.ruc,
+            s.category,
+            s.contact_person,
+            s.email
+        ])
+    );
+
+    const handleExport = () => {
+        if (filteredSuppliers.length === 0) {
+            toast.error('No hay proveedores para exportar');
+            return;
+        }
         try {
             toast.info("Generando reporte de proveedores...");
-            await inventoryApi.exportProviders(searchQuery);
+            const headers = [
+                "Nombre de Proveedor", "RUC", "Email", "Teléfono", "Persona de Contacto",
+                "Categoría", "Banco", "Nro Cuenta", "Tipo Cuenta", "Días Crédito",
+                "Límite Crédito", "Doc. RUC", "Cert. Sanitario", "Estado"
+            ];
+            const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const rows = filteredSuppliers.map((p: any) => [
+                p.name || '',
+                p.ruc || 'N/A',
+                p.email || 'N/A',
+                p.phone || 'N/A',
+                p.contact_person || 'N/A',
+                p.category || 'Gral.',
+                p.bank_name || 'N/A',
+                p.account_number || 'N/A',
+                p.account_type || 'N/A',
+                p.credit_days ?? 0,
+                p.credit_limit ?? 0,
+                p.ruc_doc_url ? 'Sí' : 'No',
+                p.sanitary_cert_url ? 'Sí' : 'No',
+                p.is_active ? 'Activo' : 'Inactivo'
+            ]);
+            const csvContent = '\uFEFF' + [
+                headers.map(escapeCell).join(','),
+                ...rows.map(r => r.map(escapeCell).join(','))
+            ].join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `proveedores_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
             toast.success("Reporte descargado exitosamente.");
         } catch (err) {
             console.error(err);
@@ -128,11 +174,11 @@ export default function SupplierList() {
                                         <td colSpan={5} className="px-8 py-12 text-center text-gray-400">Cargando...</td>
                                     </tr>
                                 ))
-                            ) : suppliers.length === 0 ? (
+                            ) : filteredSuppliers.length === 0 ? (
                                 <tr>
                                     <td colSpan={5} className="px-8 py-12 text-center text-gray-400 italic">No se encontraron proveedores</td>
                                 </tr>
-                            ) : suppliers.map((s) => (
+                            ) : filteredSuppliers.map((s) => (
                                 <motion.tr
                                     layout
                                     key={s.id}

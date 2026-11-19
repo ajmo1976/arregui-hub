@@ -5,6 +5,7 @@ import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
 import ProductForm from './ProductForm';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { matchesAnyField } from '../../utils/search';
 
 export default function ProductCatalog() {
     const { formatPrice, canShowPrices } = useCurrency();
@@ -40,10 +41,7 @@ export default function ProductCatalog() {
     }, []);
 
     const filteredProducts = products.filter(p => {
-        const matchesSearch =
-            p.name.toLowerCase().includes(search.toLowerCase()) ||
-            p.sku.toLowerCase().includes(search.toLowerCase()) ||
-            (p.barcode && p.barcode.toLowerCase().includes(search.toLowerCase()));
+        const matchesSearch = matchesAnyField(search, [p.name, p.sku, p.barcode]);
 
         const matchesCategory = categoryFilter === '' || p.category_id?.toString() === categoryFilter;
 
@@ -61,18 +59,46 @@ export default function ProductCatalog() {
         setCurrentPage(1);
     }, [search, categoryFilter]);
 
-    const exportToCSV = async () => {
+    const exportToCSV = () => {
+        if (filteredProducts.length === 0) {
+            toast.error("No hay productos para exportar.");
+            return;
+        }
         try {
-            const params: any = {};
-            if (categoryFilter) params.category_id = categoryFilter;
-            if (search) params.query = search;
-
             toast.info("Generando reporte...");
-            await inventoryApi.exportProducts(params);
+            const headers = ["SKU", "Nombre", "Código de Barras", "Categoría", "Tipo", "Precio Venta", "Stock Actual"];
+            const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const rows = filteredProducts.map((prod: any) => {
+                const catName = prod.category
+                    ? (prod.category.parent ? `${prod.category.parent.name} > ${prod.category.name}` : prod.category.name)
+                    : '---';
+                return [
+                    prod.sku || '',
+                    prod.name || '',
+                    prod.barcode || 'N/A',
+                    catName,
+                    prod.type_rel?.name || '---',
+                    Number(prod.selling_price ?? 0).toFixed(2),
+                    prod.current_stock ?? 0
+                ];
+            });
+            const csvContent = '\uFEFF' + [
+                headers.map(escapeCell).join(','),
+                ...rows.map(r => r.map(escapeCell).join(','))
+            ].join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `catalogo_productos_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
             toast.success("Reporte descargado exitosamente.");
         } catch (err) {
             console.error(err);
-            toast.error("Error al exportar. Verifique su sesión.");
+            toast.error("Error al exportar reporte.");
         }
     };
 

@@ -97,7 +97,9 @@ export const inventoryApi = {
     deleteProductType: (id: number) => api.delete(`/inventory/product-types/${id}`),
     toggleProductType: (id: number) => api.patch(`/inventory/product-types/${id}/toggle`),
     // Providers
-    getProviders: (query?: string) => api.get(`/inventory/providers${query ? `?query=${query}` : ''}`),
+    getProviders: (query?: string, limit: number = 1000) => api.get('/inventory/providers', {
+        params: { ...(query ? { query } : {}), limit }
+    }),
     createProvider: (data: any) => api.post('/inventory/providers', data),
     updateProvider: (id: number, data: any) => api.patch(`/inventory/providers/${id}`, data),
     deleteProvider: (id: number) => api.delete(`/inventory/providers/${id}`),

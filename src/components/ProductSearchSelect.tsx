@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Search, Package, Scan } from 'lucide-react';
 import BarcodeScannerModal from './BarcodeScannerModal';
+import { matchesAnyField } from '../utils/search';
 
 interface Product {
     id: number;
@@ -25,10 +26,8 @@ export default function ProductSearchSelect({ products, onSelect, placeholder = 
 
     const selectedProduct = products.find(p => p.id.toString() === selectedId);
 
-    const filtered = products.filter(p => !search ? true :
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.sku.toLowerCase().includes(search.toLowerCase()) ||
-        (p.barcode && p.barcode.toLowerCase().includes(search.toLowerCase()))
+    const filtered = products.filter(p =>
+        matchesAnyField(search, [p.name, p.sku, p.barcode])
     ).slice(0, 15);
 
     useEffect(() => {
