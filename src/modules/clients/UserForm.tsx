@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
     X, User, Mail, Phone, MapPin,
     Shield, Lock, Loader2, Save,
-    CheckCircle2, AlertCircle, UserPlus
+    CheckCircle2, AlertCircle, UserPlus, ArrowLeft
 } from 'lucide-react';
 import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
@@ -57,28 +57,38 @@ export default function UserForm({ onClose, onSuccess, initialData, roles }: Use
     if (!roles) return null; // Defensive check
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-[60] flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-gray-800 w-full max-w-5xl rounded-[2.5rem] shadow-2xl overflow-hidden my-auto flex flex-col">
-                {/* Header */}
-                <div className="px-8 py-6 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-gray-50/50 dark:bg-gray-800/50">
+        <div className="w-full h-[calc(100vh-73px)] bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden animate-in fade-in duration-200">
+            <div className="w-full h-full flex flex-col overflow-hidden">
+                {/* Sticky Full-Screen Header */}
+                <div className="px-6 md:px-8 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-white dark:bg-gray-800 shrink-0 shadow-sm">
                     <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
-                            <UserPlus size={24} strokeWidth={2.5} />
+                        <button
+                            onClick={onClose}
+                            type="button"
+                            className="flex items-center gap-2 px-3.5 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-xl text-sm font-bold transition-all"
+                        >
+                            <ArrowLeft size={18} />
+                            <span>Volver</span>
+                        </button>
+                        <div className="h-8 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
+                        <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
+                            <UserPlus size={20} strokeWidth={2.5} />
                         </div>
                         <div>
-                            <h2 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
-                                {initialData ? 'Editar Cliente' : 'Nuevo Cliente'}
+                            <h2 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">
+                                {initialData ? 'Editar Cliente / Usuario' : 'Nuevo Cliente / Usuario'}
                             </h2>
                             <p className="text-xs font-medium text-gray-500 mt-0.5">Complete la información requerida del usuario</p>
                         </div>
                     </div>
-                    <button onClick={onClose} type="button" className="p-3 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-2xl transition-all">
-                        <X size={24} className="text-gray-400" />
+                    <button onClick={onClose} type="button" className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all text-gray-400">
+                        <X size={20} />
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-8 flex flex-col gap-8">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
+                    <div className="flex-1 min-h-0 overflow-y-scroll custom-scrollbar p-6 md:p-8">
+                        <div className="max-w-5xl mx-auto bg-white dark:bg-gray-800 rounded-2xl p-6 md:p-8 border border-gray-100 dark:border-gray-700 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-8">
                         {/* Sección: Información Personal */}
                         <div className="space-y-6">
                             <div className="flex items-center gap-3 mb-2">
@@ -238,25 +248,28 @@ export default function UserForm({ onClose, onSuccess, initialData, roles }: Use
                                 </div>
                             )}
                         </div>
+                        </div>
                     </div>
 
-                    {/* Footer Actions */}
-                    <div className="flex items-center justify-end gap-3 pt-6 border-t border-gray-100 dark:border-gray-700 mt-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-6 py-3 text-sm font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className="bg-primary hover:bg-primary-dark text-white px-8 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-primary/20 transition-all active:scale-95 text-sm font-black uppercase tracking-widest disabled:opacity-50"
-                        >
-                            {loading ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-                            {initialData ? 'Actualizar' : 'Guardar'}
-                        </button>
+                    {/* Sticky Footer Actions */}
+                    <div className="px-6 md:px-8 py-4 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+                        <div className="max-w-5xl mx-auto flex items-center justify-end gap-3">
+                            <button
+                                type="button"
+                                onClick={onClose}
+                                className="px-6 py-3 text-sm font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                className="bg-primary hover:bg-primary-dark text-white px-8 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-primary/20 transition-all active:scale-95 text-sm font-black uppercase tracking-widest disabled:opacity-50"
+                            >
+                                {loading ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
+                                {initialData ? 'Actualizar' : 'Guardar'}
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>

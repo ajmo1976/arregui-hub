@@ -91,10 +91,10 @@ export default function StockAdjustmentModal({ onClose, onSuccess }: Props) {
 
     return (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200 border border-white/20">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 border border-white/20">
 
                 {/* Header */}
-                <div className="px-6 py-5 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
+                <div className="px-6 py-5 flex items-center justify-between border-b border-gray-100 dark:border-gray-800 shrink-0">
                     <div>
                         <h3 className="text-xl font-bold text-gray-900 dark:text-white">Registrar Ajuste de Almacén</h3>
                         <p className="text-sm text-gray-500">Movimiento simple de entrada o salida.</p>
@@ -104,7 +104,7 @@ export default function StockAdjustmentModal({ onClose, onSuccess }: Props) {
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-6 space-y-6">
+                <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-6">
                     <div className="grid grid-cols-2 gap-4">
                         <div className="col-span-1 space-y-1">
                             <label className={labelClass}>Tipo de Movimiento</label>

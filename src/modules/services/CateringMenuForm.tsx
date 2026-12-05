@@ -70,9 +70,9 @@ export default function CateringMenuForm({ item, onClose, onSuccess }: Props) {
 
     return (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-gray-850 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden animate-in zoom-in-95 duration-200 border border-white/20 font-inter">
+            <div className="bg-white dark:bg-gray-850 rounded-2xl shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 border border-white/20 font-inter">
                 {/* Header */}
-                <div className="px-6 py-4 flex items-center justify-between bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-700">
+                <div className="px-6 py-4 flex items-center justify-between bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-700 shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="text-primary"><UtensilsCrossed size={20} /></div>
                         <h3 className="text-xl font-bold text-gray-900 dark:text-white">
@@ -84,7 +84,7 @@ export default function CateringMenuForm({ item, onClose, onSuccess }: Props) {
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-0">
+                <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-0">
                     <div className="p-8 space-y-6">
                         {/* INFORMACIÓN BÁSICA */}
                         <div className="grid grid-cols-1 gap-6">

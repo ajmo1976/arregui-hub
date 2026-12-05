@@ -75,9 +75,11 @@ api.interceptors.response.use(
 
 
 export const inventoryApi = {
-    getProducts: () => api.get('/inventory/products'),
+    getProducts: (params?: any) => api.get('/inventory/products', { params: { limit: 2000, ...(params || {}) } }),
     createProduct: (data: any) => api.post('/inventory/products', data),
+    bulkCreateProducts: (data: any) => api.post('/inventory/products/bulk-create', data),
     updateProduct: (id: number, data: any) => api.patch(`/inventory/products/${id}`, data),
+    deleteProduct: (id: number) => api.delete(`/inventory/products/${id}`),
 
     // Classifications (Dynamic)
     getCategories: () => api.get('/inventory/categories'),
@@ -96,6 +98,12 @@ export const inventoryApi = {
     createProductType: (data: any) => api.post('/inventory/product-types', data),
     deleteProductType: (id: number) => api.delete(`/inventory/product-types/${id}`),
     toggleProductType: (id: number) => api.patch(`/inventory/product-types/${id}/toggle`),
+    // ISLR Retention Concepts (SENIAT)
+    getIslrConcepts: () => api.get('/inventory/islr-concepts'),
+    createIslrConcept: (data: any) => api.post('/inventory/islr-concepts', data),
+    updateIslrConcept: (id: number, data: any) => api.put(`/inventory/islr-concepts/${id}`, data),
+    deleteIslrConcept: (id: number) => api.delete(`/inventory/islr-concepts/${id}`),
+
     // Providers
     getProviders: (query?: string, limit: number = 1000) => api.get('/inventory/providers', {
         params: { ...(query ? { query } : {}), limit }
@@ -130,15 +138,64 @@ export const inventoryApi = {
     getExportProvidersUrl: (query?: string) => `${API_BASE_URL}/inventory/providers/export${query ? `?query=${query}` : ''}`,
 
     // Purchases (Invoices)
-    getPurchases: () => api.get('/inventory/purchases'),
+    getPurchases: (params?: any) => api.get('/inventory/purchases', { params }),
     getPurchase: (id: number) => api.get(`/inventory/purchases/${id}`),
     createPurchase: (data: any) => api.post('/inventory/purchases', data),
+    createExpensePurchase: (data: any) => api.post('/inventory/purchases/expense', data),
+    fullUpdatePurchase: (id: number, data: any) => api.put(`/inventory/purchases/${id}`, data),
+    previewDeletePurchase: (id: number) => api.get(`/inventory/purchases/${id}/delete-preview`),
+    deletePurchase: (id: number) => api.delete(`/inventory/purchases/${id}`),
+    uploadStandaloneAttachment: (data: FormData) => api.post('/inventory/purchases/upload-attachment', data, {
+        headers: { 'Content-Type': undefined }
+    }),
+    uploadExistingAttachment: (id: number, data: FormData) => api.post(`/inventory/purchases/${id}/attachment`, data, {
+        headers: { 'Content-Type': undefined }
+    }),
+    parseInvoice: (data: FormData) => api.post('/inventory/purchases/parse-invoice', data, {
+        headers: {
+            'Content-Type': undefined
+        },
+        timeout: 180000
+    }),
+    parsePaymentProof: (data: FormData) => api.post('/inventory/purchases/parse-payment', data, {
+        headers: {
+            'Content-Type': undefined
+        },
+        timeout: 120000
+    }),
+    consolidateDeliveryNotes: (data: FormData) => api.post('/inventory/purchases/consolidate-delivery-notes', data, {
+        headers: {
+            'Content-Type': undefined
+        }
+    }),
     recordPayment: (id: number, data: any) => api.post(`/inventory/purchases/${id}/payments`, data, {
         headers: {
             'Content-Type': undefined
         }
     }),
+    updatePayment: (purchaseId: number, paymentId: number, data: FormData) => api.patch(`/inventory/purchases/${purchaseId}/payments/${paymentId}`, data, {
+        headers: {
+            'Content-Type': undefined
+        }
+    }),
+    deletePayment: (purchaseId: number, paymentId: number) => api.delete(`/inventory/purchases/${purchaseId}/payments/${paymentId}`),
     updatePurchase: (id: number, data: any) => api.patch(`/inventory/purchases/${id}`, data),
+    getAccountingPacketBlob: (id: number, params?: Record<string, any>) => api.get(`/inventory/purchases/${id}/accounting-packet.pdf`, {
+        params,
+        responseType: 'blob',
+        timeout: 120000
+    }),
+    getPaymentVoucherBlob: (purchaseId: number, paymentId: number, params?: Record<string, any>) => api.get(`/inventory/purchases/${purchaseId}/payments/${paymentId}/voucher.pdf`, {
+        params,
+        responseType: 'blob',
+        timeout: 120000
+    }),
+    getRetentionCertificateBlob: (id: number, params?: Record<string, any>) => api.get(`/inventory/purchases/${id}/retention-certificate.pdf`, {
+        params,
+        responseType: 'blob',
+        timeout: 120000
+    }),
+    downloadAccountingBatchZip: (params?: any) => downloadFile('/inventory/purchases/accounting-batch.zip', params),
 
     // Users & Roles
     register: (data: any) => api.post('/auth/register', data),
@@ -174,6 +231,14 @@ export const inventoryApi = {
     updateSettings: (data: any) => api.post('/system/settings/email', data),
     getEmailConfig: () => api.get('/system/settings/email'),
     updateEmailConfig: (data: any) => api.post('/system/settings/email', data),
+    getRetentionConfig: () => api.get('/system/settings/retention'),
+    updateRetentionConfig: (data: { is_special_taxpayer?: boolean; iva_last_correlative?: number; tax_unit_value?: number }) => api.post('/system/settings/retention', data),
+    getCompanyFiscalConfig: () => api.get('/system/settings/company'),
+    updateCompanyFiscalConfig: (data: { legal_name?: string; rif?: string; fiscal_address?: string; fiscal_phone?: string; signature_stamp_url?: string }) => api.post('/system/settings/company', data),
+    uploadCompanySignatureStamp: (data: FormData) => api.post('/system/settings/company/signature-stamp', data, {
+        headers: { 'Content-Type': undefined }
+    }),
+    deleteCompanySignatureStamp: () => api.delete('/system/settings/company/signature-stamp'),
     getSystemConfig: () => api.get(`/system/config?_t=${Date.now()}`),
     getParameters: (category?: string) => api.get(`/system/parameters${category ? `?category=${category}` : ''}`),
     createParameter: (data: any) => api.post('/system/parameters', data),

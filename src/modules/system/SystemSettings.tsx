@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     Bell,
     Home,
@@ -14,14 +14,22 @@ import {
     CreditCard,
     Activity,
     Landmark,
-    Percent
+    Percent,
+    ShieldCheck,
+    Building2,
+    Upload,
+    Image as ImageIcon,
+    Phone,
+    MapPin,
+    Loader2
 } from 'lucide-react';
-import { inventoryApi } from '../../services/api';
+import { inventoryApi, BACKEND_URL } from '../../services/api';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCurrency } from '../../contexts/CurrencyContext';
 
 const MAIN_CATEGORIES = [
+    { id: 'empresa', label: 'Empresa / Datos Fiscales', icon: Building2 },
     { id: 'notificaciones', label: 'Notificaciones', icon: Bell },
     { id: 'restaurante', label: 'Restaurante', icon: Home },
 ];
@@ -34,6 +42,7 @@ const PARAMETER_GROUPS = [
     { id: 'payment_method', label: 'Métodos de Pago', icon: CreditCard },
     { id: 'event_status', label: 'Estados de Evento', icon: Activity },
     { id: 'tax_rate', label: 'Impuestos (IVA)', icon: Percent },
+    { id: 'retenciones', label: 'Retenciones SENIAT', icon: ShieldCheck },
 ];
 
 const MEAL_TYPES_MAP: Record<string, string> = {
@@ -60,8 +69,19 @@ const MEAL_TYPES_MAP: Record<string, string> = {
 export default function SystemSettings() {
     const { refreshRate } = useCurrency();
     const [loading, setLoading] = useState(false);
-    const [activeMainTab, setActiveMainTab] = useState('notificaciones');
+    const [activeMainTab, setActiveMainTab] = useState('empresa');
     const [activeParamTab, setActiveParamTab] = useState('prices');
+    const stampInputRef = useRef<HTMLInputElement | null>(null);
+
+    const [companyFiscal, setCompanyFiscal] = useState({
+        legal_name: 'INVERSIONES ARREGUI, C.A.',
+        rif: 'J-00206701-2',
+        fiscal_address: 'Avenida Los Palos Grandes 3ra, entre tercera y cuarta transversal, quinta Naranjal N° 27, Sector Los Palos Grandes, Municipio Chacao, Estado Miranda, Caracas, Venezuela.',
+        fiscal_phone: '(0212) 202.37.60',
+        signature_stamp_url: '' as string,
+    });
+    const [savingCompany, setSavingCompany] = useState(false);
+    const [uploadingStamp, setUploadingStamp] = useState(false);
 
     const [prices, setPrices] = useState<any[]>([]);
     const [config, setConfig] = useState({
@@ -83,6 +103,13 @@ export default function SystemSettings() {
 
     const [rates, setRates] = useState<any[]>([]);
     const [lastSync, setLastSync] = useState<string | null>(null);
+    const [retentionConfig, setRetentionConfig] = useState({
+        is_special_taxpayer: true,
+        iva_last_correlative: 0,
+        tax_unit_value: 43.0,
+        next_preview: '',
+    });
+    const [savingRetention, setSavingRetention] = useState(false);
 
     const [sysParams, setSysParams] = useState<any[]>([]);
     const [isParamModalOpen, setIsParamModalOpen] = useState(false);
@@ -97,9 +124,137 @@ export default function SystemSettings() {
     useEffect(() => {
         if (activeParamTab === 'prices') fetchPrices();
         else if (activeParamTab === 'tasa') fetchRates();
+        else if (activeParamTab === 'retenciones') fetchRetentionConfig();
         else fetchParams(activeParamTab);
         fetchConfig();
+        fetchCompanyFiscal();
     }, [activeParamTab]);
+
+    const resolveAssetUrl = (url?: string | null) => {
+        if (!url) return '';
+        if (url.startsWith('http://') || url.startsWith('https://')) return url;
+        return `${BACKEND_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+    };
+
+    const fetchCompanyFiscal = async () => {
+        try {
+            const res = await inventoryApi.getCompanyFiscalConfig();
+            if (res.data) {
+                setCompanyFiscal({
+                    legal_name: res.data.legal_name || '',
+                    rif: res.data.rif || '',
+                    fiscal_address: res.data.fiscal_address || '',
+                    fiscal_phone: res.data.fiscal_phone || '',
+                    signature_stamp_url: res.data.signature_stamp_url || '',
+                });
+            }
+        } catch (error) {
+            console.error('Error cargando datos fiscales de empresa:', error);
+        }
+    };
+
+    const handleSaveCompanyFiscal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!companyFiscal.legal_name.trim() || !companyFiscal.rif.trim() || !companyFiscal.fiscal_address.trim()) {
+            toast.error('Razón Social, RIF y Dirección Fiscal son obligatorios.');
+            return;
+        }
+        try {
+            setSavingCompany(true);
+            const res = await inventoryApi.updateCompanyFiscalConfig({
+                legal_name: companyFiscal.legal_name.trim(),
+                rif: companyFiscal.rif.trim().toUpperCase(),
+                fiscal_address: companyFiscal.fiscal_address.trim(),
+                fiscal_phone: companyFiscal.fiscal_phone.trim(),
+            });
+            setCompanyFiscal({
+                legal_name: res.data.legal_name || '',
+                rif: res.data.rif || '',
+                fiscal_address: res.data.fiscal_address || '',
+                fiscal_phone: res.data.fiscal_phone || '',
+                signature_stamp_url: res.data.signature_stamp_url || '',
+            });
+            toast.success('Datos fiscales de la empresa actualizados correctamente');
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Error al guardar datos fiscales de la empresa');
+        } finally {
+            setSavingCompany(false);
+        }
+    };
+
+    const handleUploadSignatureStamp = async (file: File | null) => {
+        if (!file) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+            setUploadingStamp(true);
+            const res = await inventoryApi.uploadCompanySignatureStamp(fd);
+            setCompanyFiscal(prev => ({
+                ...prev,
+                signature_stamp_url: res.data?.signature_stamp_url || '',
+            }));
+            toast.success('Firma y sello digital cargados correctamente');
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Error al subir la firma y sello digital');
+        } finally {
+            setUploadingStamp(false);
+            if (stampInputRef.current) stampInputRef.current.value = '';
+        }
+    };
+
+    const handleDeleteSignatureStamp = async () => {
+        if (!window.confirm('¿Eliminar la imagen de firma y sello digital configurada?')) return;
+        try {
+            setUploadingStamp(true);
+            await inventoryApi.deleteCompanySignatureStamp();
+            setCompanyFiscal(prev => ({ ...prev, signature_stamp_url: '' }));
+            toast.success('Firma y sello digital eliminados');
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Error al eliminar la firma y sello digital');
+        } finally {
+            setUploadingStamp(false);
+        }
+    };
+
+    const fetchRetentionConfig = async () => {
+        try {
+            setLoading(true);
+            const res = await inventoryApi.getRetentionConfig();
+            setRetentionConfig({
+                is_special_taxpayer: res.data?.is_special_taxpayer !== false,
+                iva_last_correlative: Number(res.data?.iva_last_correlative || 0),
+                tax_unit_value: Number(res.data?.tax_unit_value || 43.0),
+                next_preview: res.data?.next_preview || '',
+            });
+        } catch (error) {
+            toast.error('Error al cargar configuración de retenciones');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleSaveRetentionConfig = async (e: React.FormEvent) => {
+        e.preventDefault();
+        try {
+            setSavingRetention(true);
+            const res = await inventoryApi.updateRetentionConfig({
+                is_special_taxpayer: retentionConfig.is_special_taxpayer,
+                iva_last_correlative: Math.max(0, Math.floor(Number(retentionConfig.iva_last_correlative || 0))),
+                tax_unit_value: Math.max(0.01, Number(retentionConfig.tax_unit_value || 43.0)),
+            });
+            setRetentionConfig({
+                is_special_taxpayer: res.data?.is_special_taxpayer !== false,
+                iva_last_correlative: Number(res.data?.iva_last_correlative || 0),
+                tax_unit_value: Number(res.data?.tax_unit_value || 43.0),
+                next_preview: res.data?.next_preview || '',
+            });
+            toast.success('Configuración fiscal SENIAT actualizada correctamente');
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Error al guardar configuración fiscal SENIAT');
+        } finally {
+            setSavingRetention(false);
+        }
+    };
 
     const fetchParams = async (category: string) => {
         try {
@@ -292,7 +447,182 @@ export default function SystemSettings() {
                     {/* Main Card Content */}
                     <main className="flex-1">
                         <div className="bg-white dark:bg-[#151921] rounded-[2.5rem] shadow-sm border border-gray-100 dark:border-gray-800 p-10 min-h-[600px] relative overflow-hidden">
-                            {activeMainTab === 'restaurante' ? (
+                            {activeMainTab === 'empresa' ? (
+                                <div className="max-w-3xl mx-auto py-4 space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-500">
+                                    <div>
+                                        <h2 className="text-2xl font-black text-gray-900 dark:text-white mb-2 flex items-center gap-3">
+                                            <div className="p-2.5 bg-emerald-50 dark:bg-emerald-900/20 rounded-xl">
+                                                <Building2 size={24} className="text-[#4CAF50]" />
+                                            </div>
+                                            Datos Fiscales de la Empresa
+                                        </h2>
+                                        <p className="text-gray-500 text-sm font-medium ml-1">
+                                            Información oficial del Agente de Retención utilizada automáticamente en los Comprobantes de Retención (IVA SNAT/2015/0049 e ISLR Decreto 1.808), Comprobantes de Pago y Carpetas Contables.
+                                        </p>
+                                    </div>
+
+                                    <form onSubmit={handleSaveCompanyFiscal} className="space-y-6 bg-gray-50/50 dark:bg-gray-900/20 p-6 md:p-8 rounded-[2rem] border border-gray-100 dark:border-gray-800">
+                                        <div className="space-y-1.5">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-1">
+                                                Razón Social *
+                                            </label>
+                                            <input
+                                                type="text"
+                                                required
+                                                placeholder="Ej. INVERSIONES ARREGUI, C.A."
+                                                value={companyFiscal.legal_name}
+                                                onChange={(e) => setCompanyFiscal({ ...companyFiscal, legal_name: e.target.value })}
+                                                className="w-full bg-white dark:bg-[#1C222C] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm font-bold text-gray-900 dark:text-white shadow-sm outline-none focus:ring-2 focus:ring-green-500/30"
+                                            />
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div className="space-y-1.5">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-1">
+                                                    RIF *
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    placeholder="Ej. J-00206701-2"
+                                                    value={companyFiscal.rif}
+                                                    onChange={(e) => setCompanyFiscal({ ...companyFiscal, rif: e.target.value })}
+                                                    className="w-full bg-white dark:bg-[#1C222C] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm font-mono font-bold text-gray-900 dark:text-white shadow-sm outline-none focus:ring-2 focus:ring-green-500/30"
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-1 flex items-center gap-1.5">
+                                                    <Phone size={12} /> Teléfono Fiscal
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    placeholder="Ej. (0212) 202.37.60"
+                                                    value={companyFiscal.fiscal_phone}
+                                                    onChange={(e) => setCompanyFiscal({ ...companyFiscal, fiscal_phone: e.target.value })}
+                                                    className="w-full bg-white dark:bg-[#1C222C] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm font-bold text-gray-900 dark:text-white shadow-sm outline-none focus:ring-2 focus:ring-green-500/30"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-1 flex items-center gap-1.5">
+                                                <MapPin size={12} /> Dirección Fiscal Completa *
+                                            </label>
+                                            <textarea
+                                                required
+                                                rows={3}
+                                                placeholder="Avenida, calle, edificio/quinta, sector, municipio, estado, ciudad, país..."
+                                                value={companyFiscal.fiscal_address}
+                                                onChange={(e) => setCompanyFiscal({ ...companyFiscal, fiscal_address: e.target.value })}
+                                                className="w-full bg-white dark:bg-[#1C222C] border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm font-medium text-gray-900 dark:text-white shadow-sm outline-none focus:ring-2 focus:ring-green-500/30 resize-y"
+                                            />
+                                        </div>
+
+                                        {/* Firma y Sello Digital (Opcional) */}
+                                        <div className="pt-2 border-t border-gray-200 dark:border-gray-800 space-y-3">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div>
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-1 flex items-center gap-1.5">
+                                                        <ImageIcon size={12} /> Firma y Sello Digital (Opcional)
+                                                    </label>
+                                                    <p className="text-xs text-gray-500 ml-1 mt-0.5">
+                                                        Sube una imagen PNG con fondo transparente para estampar automáticamente en los Comprobantes de Retención emitidos.
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <input
+                                                ref={stampInputRef}
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                className="hidden"
+                                                onChange={(e) => handleUploadSignatureStamp(e.target.files?.[0] || null)}
+                                            />
+
+                                            {companyFiscal.signature_stamp_url ? (
+                                                <div className="p-4 bg-white dark:bg-[#1C222C] rounded-2xl border border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row items-center justify-between gap-4">
+                                                    <div className="flex items-center gap-4">
+                                                        <div
+                                                            className="w-44 h-24 rounded-xl border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center p-2 overflow-hidden"
+                                                            style={{
+                                                                backgroundImage:
+                                                                    'linear-gradient(45deg, #f3f4f6 25%, transparent 25%), linear-gradient(-45deg, #f3f4f6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f3f4f6 75%), linear-gradient(-45deg, transparent 75%, #f3f4f6 75%)',
+                                                                backgroundSize: '14px 14px',
+                                                                backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0px',
+                                                            }}
+                                                        >
+                                                            <img
+                                                                src={resolveAssetUrl(companyFiscal.signature_stamp_url)}
+                                                                alt="Firma y Sello Digital"
+                                                                className="max-h-full max-w-full object-contain"
+                                                            />
+                                                        </div>
+                                                        <div>
+                                                            <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                                                Firma y sello configurados ✓
+                                                            </div>
+                                                            <div className="text-[11px] text-gray-500 mt-0.5">
+                                                                Se estampará en el pie de firma del Agente de Retención.
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <button
+                                                            type="button"
+                                                            disabled={uploadingStamp}
+                                                            onClick={() => stampInputRef.current?.click()}
+                                                            className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                                                        >
+                                                            {uploadingStamp ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                                                            Cambiar
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={uploadingStamp}
+                                                            onClick={handleDeleteSignatureStamp}
+                                                            className="px-3 py-2 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                                                            title="Eliminar firma y sello"
+                                                        >
+                                                            <Trash2 size={14} />
+                                                            Quitar
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    disabled={uploadingStamp}
+                                                    onClick={() => stampInputRef.current?.click()}
+                                                    className="w-full py-6 px-4 bg-white dark:bg-[#1C222C] border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-[#4CAF50] rounded-2xl flex flex-col items-center justify-center gap-2 text-gray-500 hover:text-[#4CAF50] transition-all cursor-pointer disabled:opacity-50"
+                                                >
+                                                    {uploadingStamp ? (
+                                                        <Loader2 size={24} className="animate-spin text-[#4CAF50]" />
+                                                    ) : (
+                                                        <Upload size={24} />
+                                                    )}
+                                                    <span className="text-xs font-bold">
+                                                        {uploadingStamp ? 'Subiendo imagen...' : 'Cargar Firma y Sello Digital (PNG transparente)'}
+                                                    </span>
+                                                    <span className="text-[11px] text-gray-400">
+                                                        Opcional · Si no se carga, el PDF mostrará la línea para firma y sello manual
+                                                    </span>
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <div className="pt-2">
+                                            <button
+                                                type="submit"
+                                                disabled={savingCompany}
+                                                className="w-full bg-[#4CAF50] text-white py-4 rounded-xl font-bold text-sm shadow-xl shadow-green-500/20 flex items-center justify-center gap-2 hover:bg-[#43a047] transition-all active:scale-95 disabled:opacity-50"
+                                            >
+                                                {savingCompany ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
+                                                {savingCompany ? 'Guardando...' : 'Guardar Datos Fiscales'}
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            ) : activeMainTab === 'restaurante' ? (
                                 <div className="space-y-10">
                                     {/* Section Heading */}
                                     <div>
@@ -501,6 +831,132 @@ export default function SystemSettings() {
                                                 </div>
                                             </div>
                                         </div>
+                                    )}
+
+                                    {activeParamTab === 'retenciones' && (
+                                        <form onSubmit={handleSaveRetentionConfig} className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
+                                            {/* Contribuyente Especial Toggle Card */}
+                                            <div className={`p-6 md:p-8 rounded-[2rem] border-2 transition-all ${retentionConfig.is_special_taxpayer
+                                                ? 'bg-purple-50/60 dark:bg-purple-900/15 border-purple-200 dark:border-purple-800'
+                                                : 'bg-gray-50 dark:bg-gray-900/40 border-gray-200 dark:border-gray-700'
+                                                }`}>
+                                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                                    <div className="space-y-1.5">
+                                                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-purple-700 dark:text-purple-300">
+                                                            <ShieldCheck size={17} />
+                                                            Condición Fiscal ante el SENIAT (Inversiones Arregui, C.A.)
+                                                        </div>
+                                                        <h3 className="text-lg font-black text-gray-900 dark:text-white">
+                                                            {retentionConfig.is_special_taxpayer
+                                                                ? 'Sujeto Pasivo Especial (Contribuyente Especial)'
+                                                                : 'Contribuyente Ordinario'}
+                                                        </h3>
+                                                        <p className="text-xs text-gray-600 dark:text-gray-400 max-w-2xl leading-relaxed">
+                                                            {retentionConfig.is_special_taxpayer
+                                                                ? 'Actúa como Agente de Retención de IVA (Providencia SNAT/2015/0049: 75% o 100% sobre IVA, con correlativo SENIAT de 14 dígitos al pagar) y de ISLR (Decreto 1.808).'
+                                                                : 'NO actúa como Agente de Retención de IVA (las facturas no descontarán IVA ni generarán correlativo de retención IVA). Solo aplica Retención de ISLR (Decreto 1.808) a los proveedores con concepto ISLR configurado.'}
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 shrink-0">
+                                                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                                                            {retentionConfig.is_special_taxpayer ? 'Especial' : 'Ordinario'}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setRetentionConfig(prev => ({ ...prev, is_special_taxpayer: !prev.is_special_taxpayer }))}
+                                                            className={`w-14 h-7 rounded-full transition-all relative ${retentionConfig.is_special_taxpayer ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+                                                            title="Alternar condición de Contribuyente Especial"
+                                                        >
+                                                            <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full transition-all shadow-sm ${retentionConfig.is_special_taxpayer ? 'translate-x-7' : 'translate-x-0'}`} />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                                {/* Correlativo SENIAT Preview & Input */}
+                                                <div className={`p-8 rounded-[2rem] border shadow-sm space-y-5 transition-opacity ${retentionConfig.is_special_taxpayer
+                                                    ? 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800'
+                                                    : 'bg-gray-50/70 dark:bg-gray-900/30 border-gray-200 dark:border-gray-800 opacity-60'
+                                                    }`}>
+                                                    <div>
+                                                        <div className="text-[10px] font-black uppercase tracking-widest text-purple-600 dark:text-purple-400">
+                                                            Correlativo Comprobante Retención IVA (SENIAT)
+                                                        </div>
+                                                        <div className="text-3xl font-mono font-black text-gray-900 dark:text-white tracking-wider mt-2">
+                                                            {retentionConfig.is_special_taxpayer ? (() => {
+                                                                const now = new Date();
+                                                                const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+                                                                const nextNum = Math.max(0, Math.floor(Number(retentionConfig.iva_last_correlative || 0))) + 1;
+                                                                return `${ym}${String(nextNum).padStart(8, '0')}`;
+                                                            })() : 'NO APLICA'}
+                                                        </div>
+                                                        <p className="text-[11px] text-gray-500 mt-1">
+                                                            Próximo número de 14 dígitos (<strong>AAAAMM + 8 dígitos</strong>) que se asignará al registrar el pago de una factura con retención de IVA.
+                                                        </p>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <label className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+                                                            Último Correlativo Emitido (0 = inicia en 00000001)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            step={1}
+                                                            disabled={!retentionConfig.is_special_taxpayer}
+                                                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-base font-mono font-bold dark:text-white focus:ring-2 focus:ring-purple-500 outline-none disabled:cursor-not-allowed"
+                                                            value={retentionConfig.iva_last_correlative}
+                                                            onChange={e => setRetentionConfig(prev => ({
+                                                                ...prev,
+                                                                iva_last_correlative: e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0),
+                                                            }))}
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                {/* Unidad Tributaria & ISLR Reference */}
+                                                <div className="bg-white dark:bg-gray-900 p-8 rounded-[2rem] border border-gray-100 dark:border-gray-800 shadow-sm space-y-5 flex flex-col justify-between">
+                                                    <div className="space-y-4">
+                                                        <div>
+                                                            <div className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                                                                Parámetros Legales ISLR (Decreto 1.808)
+                                                            </div>
+                                                            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                                                                Aplica a <strong>toda empresa</strong> (Contribuyente Especial u Ordinario) en honorarios profesionales y servicios regulados según el concepto asignado a cada proveedor.
+                                                            </p>
+                                                        </div>
+                                                        <div className="space-y-1.5">
+                                                            <label className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+                                                                Valor Unidad Tributaria (UT) en Bs.
+                                                            </label>
+                                                            <input
+                                                                type="number"
+                                                                min={0.01}
+                                                                step="0.01"
+                                                                required
+                                                                className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-base font-mono font-bold dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                                value={retentionConfig.tax_unit_value}
+                                                                onChange={e => setRetentionConfig(prev => ({
+                                                                    ...prev,
+                                                                    tax_unit_value: e.target.value === '' ? 0 : parseFloat(e.target.value),
+                                                                }))}
+                                                            />
+                                                            <p className="text-[11px] text-gray-400">
+                                                                Referencia sustraendo PNR 3%: <strong>Bs. {(Number(retentionConfig.tax_unit_value || 0) * 83.3334 * 0.03).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> · PNR 1%: <strong>Bs. {(Number(retentionConfig.tax_unit_value || 0) * 83.3334 * 0.01).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="submit"
+                                                        disabled={savingRetention}
+                                                        className="w-full py-3.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 disabled:opacity-50"
+                                                    >
+                                                        <Save size={16} />
+                                                        {savingRetention ? 'Guardando...' : 'Guardar Configuración Fiscal SENIAT'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </form>
                                     )}
 
                                     {['account_type', 'payment_method', 'event_status', 'bank', 'tax_rate'].includes(activeParamTab) && (

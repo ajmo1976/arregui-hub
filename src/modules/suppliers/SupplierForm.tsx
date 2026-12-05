@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Building2, User, Phone, Mail, MapPin, CheckCircle2, CreditCard, FileCheck, FileText, Upload, Trash2, Plus, Loader2 } from 'lucide-react';
+import { X, Save, Building2, User, Phone, Mail, MapPin, CheckCircle2, CreditCard, FileCheck, FileText, Upload, Trash2, Plus, Loader2, ShieldCheck, Settings2, ArrowLeft } from 'lucide-react';
 import { inventoryApi, BACKEND_URL } from '../../services/api';
 import { toast } from 'sonner';
+import IslrConceptsModal, { IslrConcept } from './IslrConceptsModal';
 
 interface SupplierFormProps {
     supplier?: any;
@@ -24,22 +25,28 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
         account_type: '',
         credit_days: 0,
         credit_limit: 0,
+        islr_concept_id: null as number | null,
+        iva_retention_percentage: 0,
         is_active: true
     });
     const [existingDocs, setExistingDocs] = useState<any[]>([]);
     const [newDocs, setNewDocs] = useState<{ name: string, file: File | null }[]>([]);
     const [accountTypes, setAccountTypes] = useState<any[]>([]);
     const [banks, setBanks] = useState<any[]>([]);
+    const [islrConcepts, setIslrConcepts] = useState<IslrConcept[]>([]);
+    const [showIslrManager, setShowIslrManager] = useState(false);
 
     useEffect(() => {
         const fetchParams = async () => {
             try {
-                const [accRes, bankRes] = await Promise.all([
+                const [accRes, bankRes, islrRes] = await Promise.all([
                     inventoryApi.getParameters('account_type'),
-                    inventoryApi.getParameters('bank')
+                    inventoryApi.getParameters('bank'),
+                    inventoryApi.getIslrConcepts()
                 ]);
                 setAccountTypes(accRes.data.filter((p: any) => p.is_active));
                 setBanks(bankRes.data.filter((p: any) => p.is_active));
+                setIslrConcepts(islrRes.data);
             } catch (err) {
                 console.error(err);
             }
@@ -60,6 +67,8 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                 account_type: supplier.account_type || '',
                 credit_days: supplier.credit_days || 0,
                 credit_limit: supplier.credit_limit || 0,
+                islr_concept_id: supplier.islr_concept_id ?? supplier.islr_concept?.id ?? null,
+                iva_retention_percentage: Number(supplier.iva_retention_percentage || 0),
                 is_active: supplier.is_active ?? true
             });
             setExistingDocs(supplier.documents || []);
@@ -111,28 +120,39 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
     const removeNewDocRow = (index: number) => setNewDocs(newDocs.filter((_, i) => i !== index));
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-[60] flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-gray-800 w-full max-w-6xl max-h-[95vh] rounded-[2.5rem] shadow-2xl overflow-hidden my-auto flex flex-col animate-in zoom-in-95 duration-200">
-                {/* Header */}
-                <div className="px-8 py-6 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-gray-50/50 dark:bg-gray-800/50 shrink-0">
+        <>
+        <div className={showIslrManager ? 'hidden' : 'w-full h-[calc(100vh-73px)] bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden animate-in fade-in duration-200'}>
+            <div className="w-full h-full flex flex-col overflow-hidden">
+                {/* Sticky Full-Screen Header */}
+                <div className="px-6 md:px-8 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-white dark:bg-gray-800 shrink-0 shadow-sm">
                     <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
-                            <Plus size={24} strokeWidth={2.5} />
+                        <button
+                            onClick={onClose}
+                            type="button"
+                            className="flex items-center gap-2 px-3.5 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-xl text-sm font-bold transition-all"
+                        >
+                            <ArrowLeft size={18} />
+                            <span>Volver</span>
+                        </button>
+                        <div className="h-8 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
+                        <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
+                            <Building2 size={20} strokeWidth={2.5} />
                         </div>
                         <div>
-                            <h2 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
+                            <h2 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">
                                 {supplier ? 'Editar Proveedor' : 'Nuevo Proveedor'}
                             </h2>
-                            <p className="text-xs font-medium text-gray-500 mt-0.5">Complete la información del proveedor</p>
+                            <p className="text-xs font-medium text-gray-500 mt-0.5">Complete la información fiscal, bancaria y de retenciones del proveedor</p>
                         </div>
                     </div>
-                    <button onClick={onClose} type="button" className="p-3 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-2xl transition-all">
-                        <X size={24} className="text-gray-400" />
+                    <button onClick={onClose} type="button" className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all text-gray-400">
+                        <X size={20} />
                     </button>
                 </div>
 
                 <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-                    <div className="p-8 grid grid-cols-1 lg:grid-cols-2 gap-10 flex-1 overflow-y-auto custom-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-scroll custom-scrollbar p-6 md:p-8">
+                        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 pb-4">
                         
                         {/* Columna Izquierda */}
                         <div className="space-y-8">
@@ -160,13 +180,13 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
 
                                     <div className="grid grid-cols-2 gap-4">
                                         <div className="space-y-1.5">
-                                            <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">RUC / ID Fiscal *</label>
+                                            <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">RIF / ID Fiscal *</label>
                                             <div className="relative">
                                                 <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                                                 <input
                                                     required
                                                     type="text"
-                                                    placeholder="Ej. 20123456789"
+                                                    placeholder="Ej. J-00327444-5"
                                                     className="w-full pl-11 pr-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-sm font-medium"
                                                     value={formData.ruc}
                                                     onChange={e => setFormData({ ...formData, ruc: e.target.value })}
@@ -186,12 +206,13 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                                     </div>
 
                                     <div className="space-y-1.5">
-                                        <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">Dirección</label>
+                                        <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">Dirección Fiscal</label>
                                         <div className="relative">
                                             <MapPin className="absolute left-4 top-3.5 text-gray-400" size={16} />
                                             <textarea
-                                                placeholder="Dirección completa"
-                                                className="w-full pl-11 pr-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-sm font-medium resize-none h-[52px]"
+                                                rows={3}
+                                                placeholder="Dirección fiscal completa (usada automáticamente en los Comprobantes de Retención IVA / ISLR)"
+                                                className="w-full pl-11 pr-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-sm font-medium resize-y min-h-[84px]"
                                                 value={formData.address}
                                                 onChange={e => setFormData({ ...formData, address: e.target.value })}
                                             />
@@ -328,6 +349,88 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                                 </div>
                             </div>
 
+                            {/* Retenciones Fiscales (SENIAT) */}
+                            <div className="space-y-4 pt-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-purple-50 dark:bg-purple-900/20 rounded-xl">
+                                            <ShieldCheck size={18} className="text-purple-600 dark:text-purple-400" strokeWidth={2.5} />
+                                        </div>
+                                        <h3 className="text-sm font-black text-gray-700 dark:text-gray-300 uppercase tracking-widest">
+                                            Retenciones Fiscales (SENIAT)
+                                        </h3>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowIslrManager(true)}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 hover:bg-purple-100 rounded-lg transition-all text-xs font-bold"
+                                        title="Agregar, editar o eliminar conceptos de retención ISLR"
+                                    >
+                                        <Settings2 size={13} /> Gestionar Conceptos
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                    <div className="sm:col-span-2 space-y-1.5">
+                                        <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">
+                                            Concepto Retención ISLR
+                                        </label>
+                                        <select
+                                            className="w-full px-3.5 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-xs font-semibold"
+                                            value={formData.islr_concept_id ?? ''}
+                                            onChange={e => setFormData({
+                                                ...formData,
+                                                islr_concept_id: e.target.value ? parseInt(e.target.value) : null
+                                            })}
+                                        >
+                                            <option value="">Sin retención ISLR (No aplica)</option>
+                                            {islrConcepts.map(c => (
+                                                <option key={c.id} value={c.id}>
+                                                    [{c.code}] {c.description} ({Number(c.retention_percentage).toFixed(2)}%)
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">
+                                            % Retención IVA
+                                        </label>
+                                        <select
+                                            className="w-full px-3.5 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-xs font-semibold"
+                                            value={formData.iva_retention_percentage}
+                                            onChange={e => setFormData({
+                                                ...formData,
+                                                iva_retention_percentage: parseFloat(e.target.value) || 0
+                                            })}
+                                        >
+                                            <option value={0}>0% (No aplica)</option>
+                                            <option value={75}>75% (Contribuyente)</option>
+                                            <option value={100}>100% (No Contrib. / Especial)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {(() => {
+                                    const selectedIslr = islrConcepts.find(c => c.id === formData.islr_concept_id);
+                                    if (!selectedIslr) return null;
+                                    return (
+                                        <div className="p-3 rounded-xl bg-purple-50/70 dark:bg-purple-900/20 border border-purple-200/70 dark:border-purple-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                            <span className="text-purple-900 dark:text-purple-200 font-semibold">
+                                                Código <strong>{selectedIslr.code}</strong> · {selectedIslr.description}
+                                            </span>
+                                            <div className="flex items-center gap-3 shrink-0">
+                                                <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 font-black">
+                                                    Ret. {Number(selectedIslr.retention_percentage).toFixed(2)}%
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-md bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-mono font-bold border border-purple-200 dark:border-purple-700">
+                                                    Sustraendo: Bs. {Number(selectedIslr.sustraendo).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
+                            </div>
+
                             {/* Cumplimiento Section */}
                             <div className="space-y-4 pt-2">
                                 <div className="flex items-center justify-between">
@@ -442,14 +545,16 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                                 </button>
                             </div>
                         </div>
+                        </div>
                     </div>
 
                     {/* Footer Actions */}
-                    <div className="px-8 py-5 bg-gray-50/50 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-700 flex items-center justify-end gap-3 shrink-0">
+                    <div className="px-6 md:px-8 py-4 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+                        <div className="max-w-6xl mx-auto flex items-center justify-end gap-3">
                         <button
                             type="button"
                             onClick={onClose}
-                            className="px-6 py-3 text-sm font-bold text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-xl transition-all"
+                            className="px-6 py-3 text-sm font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all"
                         >
                             Cancelar
                         </button>
@@ -461,9 +566,17 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                             {loading ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
                             <span>{supplier ? 'Actualizar' : 'Guardar'}</span>
                         </button>
+                        </div>
                     </div>
                 </form>
             </div>
         </div>
+        {showIslrManager && (
+            <IslrConceptsModal
+                onClose={() => setShowIslrManager(false)}
+                onChanged={(updated) => setIslrConcepts(updated)}
+            />
+        )}
+        </>
     );
 }

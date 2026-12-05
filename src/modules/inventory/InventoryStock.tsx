@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
-import { Loader2, AlertTriangle, TrendingUp, DollarSign, PackageCheck, FilePlus, ArrowRightLeft, Search, Filter, Download, Scan } from 'lucide-react';
-import InventoryPurchaseForm from './InventoryPurchaseForm';
+import { Loader2, AlertTriangle, AlertOctagon, TrendingUp, DollarSign, PackageCheck, FilePlus, ArrowRightLeft, Search, Filter, Download, Scan, X } from 'lucide-react';
 import StockAdjustmentModal from './StockAdjustmentModal';
 import BarcodeScannerModal from '../../components/BarcodeScannerModal';
 import { matchesAnyField } from '../../utils/search';
@@ -12,16 +11,21 @@ const currentUser = { role: 'Admin' };
 
 import { useCurrency } from '../../contexts/CurrencyContext';
 
-export default function InventoryStock() {
+interface InventoryStockProps {
+    onOpenPurchaseForm?: () => void;
+    refreshKey?: number;
+}
+
+export default function InventoryStock({ onOpenPurchaseForm, refreshKey = 0 }: InventoryStockProps) {
     const { formatPrice } = useCurrency();
     const [products, setProducts] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('');
     const [categories, setCategories] = useState<any[]>([]);
-    const [showPurchaseForm, setShowPurchaseForm] = useState(false);
     const [isScannerOpen, setIsScannerOpen] = useState(false);
     const [showAdjustmentModal, setShowAdjustmentModal] = useState(false);
+    const [stockStatusFilter, setStockStatusFilter] = useState<'all' | 'low' | 'critical'>('all');
 
     const fetchData = async () => {
         try {
@@ -41,11 +45,11 @@ export default function InventoryStock() {
 
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [refreshKey]);
 
     const isLogistics = currentUser.role === 'Logística';
 
-    const filteredProducts = products.filter(p => {
+    const baseFilteredProducts = products.filter(p => {
         const matchesSearch = matchesAnyField(search, [p.name, p.sku, p.barcode]);
 
         const matchesCategory = categoryFilter === '' || p.category_id?.toString() === categoryFilter;
@@ -53,8 +57,15 @@ export default function InventoryStock() {
         return matchesSearch && matchesCategory;
     });
 
-    const totalValue = filteredProducts.reduce((acc, p) => acc + (p.current_stock * p.cost_price), 0);
-    const lowStockItems = filteredProducts.filter(p => p.current_stock <= p.min_stock).length;
+    const totalValue = baseFilteredProducts.reduce((acc, p) => acc + (p.current_stock * p.cost_price), 0);
+    const lowStockItems = baseFilteredProducts.filter(p => p.current_stock <= (p.min_stock ?? 0)).length;
+    const criticalStockItems = baseFilteredProducts.filter(p => p.current_stock <= (p.critical_stock ?? 0)).length;
+
+    const filteredProducts = baseFilteredProducts.filter(p => {
+        if (stockStatusFilter === 'critical') return p.current_stock <= (p.critical_stock ?? 0);
+        if (stockStatusFilter === 'low') return p.current_stock <= (p.min_stock ?? 0);
+        return true;
+    });
 
     const exportToCSV = () => {
         if (filteredProducts.length === 0) {
@@ -63,7 +74,7 @@ export default function InventoryStock() {
         }
         try {
             toast.info("Generando reporte...");
-            const headers = ["SKU", "Producto", "Categoría", "Stock Actual", "Stock Mínimo", "Costo Unit", "Valor Total"];
+            const headers = ["SKU", "Producto", "Categoría", "Stock Actual", "Stock Mínimo", "Stock Crítico", "Costo Unit", "Valor Total"];
             const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
             const rows = filteredProducts.map((p: any) => {
                 const catName = p.category
@@ -77,6 +88,7 @@ export default function InventoryStock() {
                     catName,
                     stock,
                     p.min_stock ?? 0,
+                    p.critical_stock ?? 0,
                     cost.toFixed(2),
                     (stock * cost).toFixed(2)
                 ];
@@ -144,7 +156,7 @@ export default function InventoryStock() {
                         Ajuste de Stock
                     </button>
                     <button
-                        onClick={() => setShowPurchaseForm(true)}
+                        onClick={() => onOpenPurchaseForm?.()}
                         className="px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-primary-hover transition-all shadow-lg shadow-green-900/10 active:scale-95"
                     >
                         <FilePlus size={18} />
@@ -154,7 +166,7 @@ export default function InventoryStock() {
             </div>
 
             {/* Metrics Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
                 <MetricCard
                     title="SKUs Registrados"
                     value={products.length.toString()}
@@ -167,6 +179,19 @@ export default function InventoryStock() {
                     icon={<AlertTriangle size={24} className="text-amber-500" />}
                     bg="bg-amber-50 dark:bg-amber-900/10"
                     color="text-amber-600 dark:text-amber-400"
+                    active={stockStatusFilter === 'low'}
+                    activeRing="ring-2 ring-amber-500 border-amber-300 dark:border-amber-700"
+                    onClick={() => setStockStatusFilter(prev => prev === 'low' ? 'all' : 'low')}
+                />
+                <MetricCard
+                    title="Stock Crítico"
+                    value={criticalStockItems.toString()}
+                    icon={<AlertOctagon size={24} className="text-red-500" />}
+                    bg="bg-red-50 dark:bg-red-900/10"
+                    color="text-red-600 dark:text-red-400"
+                    active={stockStatusFilter === 'critical'}
+                    activeRing="ring-2 ring-red-500 border-red-300 dark:border-red-700"
+                    onClick={() => setStockStatusFilter(prev => prev === 'critical' ? 'all' : 'critical')}
                 />
                 {!isLogistics && (
                     <MetricCard
@@ -186,8 +211,22 @@ export default function InventoryStock() {
 
             {/* Stock Table */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-                <div className="p-6 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-gray-900 dark:text-white">Detalle de Existencias</h3>
+                <div className="p-6 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
+                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">Detalle de Existencias</h3>
+                        {stockStatusFilter !== 'all' && (
+                            <button
+                                onClick={() => setStockStatusFilter('all')}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-colors ${stockStatusFilter === 'critical'
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50'
+                                    : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-900/50'
+                                    }`}
+                            >
+                                <span>{stockStatusFilter === 'critical' ? 'Filtro: Stock Crítico' : 'Filtro: Bajo Stock Mínimo'}</span>
+                                <X size={13} />
+                            </button>
+                        )}
+                    </div>
                     <button
                         onClick={exportToCSV}
                         className="text-primary hover:underline text-sm font-medium flex items-center gap-2"
@@ -209,29 +248,47 @@ export default function InventoryStock() {
                                     <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Categoría</th>
                                     <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Stock Actual</th>
                                     <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Stock Mínimo</th>
+                                    <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Stock Crítico</th>
                                     {!isLogistics && <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Costo Unit.</th>}
                                     {!isLogistics && <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Valor Total</th>}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                                {filteredProducts.map(p => (
-                                    <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
-                                        <td className="px-6 py-4 font-mono text-sm text-gray-600 dark:text-gray-400">{p.sku}</td>
-                                        <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">{p.name}</td>
-                                        <td className="px-6 py-4 text-sm text-gray-500 capitalize">{p.category?.name || 'Gral.'}</td>
-                                        <td className="px-6 py-4">
-                                            <div className="flex flex-col gap-1">
-                                                <span className={`font-bold text-lg ${p.current_stock <= p.min_stock ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                                                    {p.current_stock}
-                                                </span>
-                                                <span className="text-xs text-gray-500">{p.unit?.name || 'Und'}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-sm text-gray-500">{p.min_stock}</td>
-                                        {!isLogistics && <td className="px-6 py-4 text-sm text-gray-500">{formatPrice(p.cost_price)}</td>}
-                                        {!isLogistics && <td className="px-6 py-4 text-sm font-bold text-gray-900 dark:text-white">{formatPrice(p.current_stock * p.cost_price)}</td>}
-                                    </tr>
-                                ))}
+                                {filteredProducts.map(p => {
+                                    const isCritical = p.current_stock <= (p.critical_stock ?? 0);
+                                    const isLow = !isCritical && p.current_stock <= (p.min_stock ?? 0);
+                                    return (
+                                        <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
+                                            <td className="px-6 py-4 font-mono text-sm text-gray-600 dark:text-gray-400">{p.sku}</td>
+                                            <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">{p.name}</td>
+                                            <td className="px-6 py-4 text-sm text-gray-500 capitalize">{p.category?.name || 'Gral.'}</td>
+                                            <td className="px-6 py-4">
+                                                <div className="flex flex-col gap-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`font-bold text-lg ${isCritical ? 'text-red-600 dark:text-red-400' : isLow ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'}`}>
+                                                            {p.current_stock}
+                                                        </span>
+                                                        {isCritical && (
+                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
+                                                                Crítico
+                                                            </span>
+                                                        )}
+                                                        {isLow && (
+                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                                                                Bajo
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <span className="text-xs text-gray-500">{p.unit?.name || 'Und'}</span>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4 text-sm text-gray-500">{p.min_stock ?? 0}</td>
+                                            <td className="px-6 py-4 text-sm font-semibold text-red-600 dark:text-red-400">{p.critical_stock ?? 0}</td>
+                                            {!isLogistics && <td className="px-6 py-4 text-sm text-gray-500">{formatPrice(p.cost_price)}</td>}
+                                            {!isLogistics && <td className="px-6 py-4 text-sm font-bold text-gray-900 dark:text-white">{formatPrice(p.current_stock * p.cost_price)}</td>}
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -239,16 +296,6 @@ export default function InventoryStock() {
             </div>
 
             {/* Modals */}
-            {showPurchaseForm && (
-                <InventoryPurchaseForm
-                    onClose={() => setShowPurchaseForm(false)}
-                    onSuccess={() => {
-                        setShowPurchaseForm(false);
-                        fetchData();
-                    }}
-                />
-            )}
-
             {showAdjustmentModal && (
                 <StockAdjustmentModal
                     onClose={() => setShowAdjustmentModal(false)}
@@ -272,11 +319,21 @@ export default function InventoryStock() {
     );
 }
 
-function MetricCard({ title, value, icon, bg, color }: { title: string, value: string, icon: React.ReactNode, bg: string, color?: string }) {
+function MetricCard({ title, value, icon, bg, color, onClick, active, activeRing }: { title: string, value: string, icon: React.ReactNode, bg: string, color?: string, onClick?: () => void, active?: boolean, activeRing?: string }) {
     return (
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 space-y-4 transition-all hover:shadow-md">
-            <div className={`w-12 h-12 rounded-xl ${bg} flex items-center justify-center`}>
-                {icon}
+        <div
+            onClick={onClick}
+            className={`bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 space-y-4 transition-all hover:shadow-md ${onClick ? 'cursor-pointer select-none' : ''} ${active && activeRing ? activeRing : ''}`}
+        >
+            <div className="flex items-center justify-between">
+                <div className={`w-12 h-12 rounded-xl ${bg} flex items-center justify-center`}>
+                    {icon}
+                </div>
+                {onClick && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                        {active ? 'Activo' : 'Filtrar'}
+                    </span>
+                )}
             </div>
             <div>
                 <div className="text-sm font-medium text-gray-500 dark:text-gray-400">{title}</div>

@@ -1,14 +1,61 @@
-import React from 'react';
+import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { Package, BarChart3, ArrowUpDown, LayoutGrid } from 'lucide-react';
 import ProductCatalog from './ProductCatalog';
 import InventoryStock from './InventoryStock';
 import InventoryMovements from './InventoryMovements';
 import InventoryClassification from './InventoryClassification';
+import ProductForm from './ProductForm';
+import InventoryPurchaseForm from './InventoryPurchaseForm';
 
 type TabType = 'catalog' | 'stock' | 'movements' | 'classification';
 
 export default function InventoryView() {
+    const [activeTab, setActiveTab] = useState<TabType>('catalog');
+    const [productFormOpen, setProductFormOpen] = useState(false);
+    const [selectedProduct, setSelectedProduct] = useState<any>(null);
+    const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
+    const [purchaseFormOpen, setPurchaseFormOpen] = useState(false);
+    const [stockRefreshKey, setStockRefreshKey] = useState(0);
+
+    const handleOpenProductForm = (product: any | null) => {
+        setSelectedProduct(product);
+        setProductFormOpen(true);
+    };
+
+    const handleCloseProductForm = () => {
+        setProductFormOpen(false);
+        setSelectedProduct(null);
+    };
+
+    const handleProductSaved = () => {
+        setProductFormOpen(false);
+        setSelectedProduct(null);
+        setCatalogRefreshKey(prev => prev + 1);
+    };
+
+    if (productFormOpen) {
+        return (
+            <ProductForm
+                product={selectedProduct}
+                onClose={handleCloseProductForm}
+                onSuccess={handleProductSaved}
+            />
+        );
+    }
+
+    if (purchaseFormOpen) {
+        return (
+            <InventoryPurchaseForm
+                onClose={() => setPurchaseFormOpen(false)}
+                onSuccess={() => {
+                    setPurchaseFormOpen(false);
+                    setStockRefreshKey(prev => prev + 1);
+                }}
+            />
+        );
+    }
+
     return (
         <div className="p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <div className="flex flex-col gap-2">
@@ -16,7 +63,7 @@ export default function InventoryView() {
                 <p className="text-gray-500 dark:text-gray-400">Control total de stock, productos y movimientos de almacén.</p>
             </div>
 
-            <Tabs.Root defaultValue="catalog" className="w-full">
+            <Tabs.Root value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)} className="w-full">
                 <Tabs.List className="flex gap-2 p-1 bg-gray-100 dark:bg-gray-800 rounded-2xl w-fit mb-8">
                     <Tabs.Trigger
                         value="catalog"
@@ -49,10 +96,16 @@ export default function InventoryView() {
                 </Tabs.List>
 
                 <Tabs.Content value="catalog" className="outline-none animate-in fade-in slide-in-from-bottom-2 duration-300">
-                    <ProductCatalog />
+                    <ProductCatalog
+                        onOpenProductForm={handleOpenProductForm}
+                        refreshKey={catalogRefreshKey}
+                    />
                 </Tabs.Content>
                 <Tabs.Content value="stock" className="outline-none animate-in fade-in slide-in-from-bottom-2 duration-300">
-                    <InventoryStock />
+                    <InventoryStock
+                        onOpenPurchaseForm={() => setPurchaseFormOpen(true)}
+                        refreshKey={stockRefreshKey}
+                    />
                 </Tabs.Content>
                 <Tabs.Content value="movements" className="outline-none animate-in fade-in slide-in-from-bottom-2 duration-300">
                     <InventoryMovements />

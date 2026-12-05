@@ -5,6 +5,7 @@ import {
     Calendar,
     UtensilsCrossed,
     Package,
+    Receipt,
     ClipboardList,
     Users,
     Truck,
@@ -19,6 +20,7 @@ import {
 import { Toaster } from 'sonner';
 
 import InventoryView from './modules/inventory/InventoryView';
+import InvoicesView from './modules/invoices/InvoicesView';
 import LoginForm from './components/LoginForm';
 import LandingPage from './components/LandingPage';
 import { useAuthStore } from './hooks/useAuth';
@@ -83,7 +85,7 @@ const DashboardGrid = ({ modules, onNavigate, user }: { modules: any[], onNaviga
     );
 };
 
-type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
+type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
 
 export default function App() {
     const { user, isAuthenticated, logout } = useAuthStore();
@@ -174,6 +176,7 @@ export default function App() {
         { id: 'events', label: 'Calendario', icon: Calendar, color: 'bg-[#42a5f5]' },
         { id: 'catering', label: 'Servicios', icon: UtensilsCrossed, color: 'bg-[#f06292]' },
         { id: 'inventory', label: 'Inventario', icon: Package, color: 'bg-[#fbc02d]' },
+        { id: 'invoices', label: 'Facturas', icon: Receipt, color: 'bg-[#5c6bc0]' },
         { id: 'logs', label: 'Registros', icon: ClipboardList, color: 'bg-[#7986cb]' },
         { id: 'clients', label: 'Clientes', icon: Users, color: 'bg-[#26a69a]' },
         { id: 'suppliers', label: 'Proveedores', icon: Truck, color: 'bg-[#ff9800]' },
@@ -202,6 +205,7 @@ export default function App() {
                 />
             );
             case 'inventory': return <InventoryView />;
+            case 'invoices': return <InvoicesView />;
             case 'suppliers': return <SupplierView />;
             case 'logs': return <DailyRecordsView />;
             case 'clients': return <ClientView />;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, Filter, Loader2, PackageSearch, Download, Scan } from 'lucide-react';
+import { Search, Plus, Filter, Loader2, PackageSearch, Download, Scan, Trash2 } from 'lucide-react';
 import BarcodeScannerModal from '../../components/BarcodeScannerModal';
 import { inventoryApi } from '../../services/api';
 import { toast } from 'sonner';
@@ -7,7 +7,12 @@ import ProductForm from './ProductForm';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { matchesAnyField } from '../../utils/search';
 
-export default function ProductCatalog() {
+interface ProductCatalogProps {
+    onOpenProductForm?: (product: any | null) => void;
+    refreshKey?: number;
+}
+
+export default function ProductCatalog({ onOpenProductForm, refreshKey = 0 }: ProductCatalogProps) {
     const { formatPrice, canShowPrices } = useCurrency();
     const [products, setProducts] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -19,6 +24,15 @@ export default function ProductCatalog() {
     const [selectedProduct, setSelectedProduct] = useState<any>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 15;
+
+    const openProductForm = (prod: any | null) => {
+        if (onOpenProductForm) {
+            onOpenProductForm(prod);
+        } else {
+            setSelectedProduct(prod);
+            setShowForm(true);
+        }
+    };
 
     const fetchData = async () => {
         try {
@@ -38,7 +52,7 @@ export default function ProductCatalog() {
 
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [refreshKey]);
 
     const filteredProducts = products.filter(p => {
         const matchesSearch = matchesAnyField(search, [p.name, p.sku, p.barcode]);
@@ -144,7 +158,7 @@ export default function ProductCatalog() {
                         Exportar
                     </button>
                     <button
-                        onClick={() => setShowForm(true)}
+                        onClick={() => openProductForm(null)}
                         className="flex items-center gap-2 px-6 py-2.5 bg-primary hover:bg-primary-hover text-white text-sm font-medium rounded-full shadow-md shadow-green-900/10 transition-all hover:shadow-lg hover:shadow-green-900/20 active:scale-95"
                     >
                         <Plus size={18} />
@@ -219,15 +233,33 @@ export default function ProductCatalog() {
                                             </span>
                                         </td>
                                         <td className="px-6 py-4">
-                                            <button
-                                                onClick={() => {
-                                                    setSelectedProduct(p);
-                                                    setShowForm(true);
-                                                }}
-                                                className="text-primary hover:underline text-sm font-medium"
-                                            >
-                                                Ver detalles
-                                            </button>
+                                            <div className="flex items-center gap-3">
+                                                <button
+                                                    onClick={() => openProductForm(p)}
+                                                    className="text-primary hover:underline text-sm font-medium"
+                                                >
+                                                    Ver detalles
+                                                </button>
+                                                {Number(p.current_stock || 0) === 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            if (!window.confirm(`¿Eliminar el producto [${p.sku}] ${p.name}? (Solo es posible si no tiene movimientos)`)) return;
+                                                            try {
+                                                                await inventoryApi.deleteProduct(p.id);
+                                                                toast.success(`Producto "${p.name}" eliminado.`);
+                                                                fetchData();
+                                                            } catch (err: any) {
+                                                                toast.error(err?.response?.data?.detail || 'No se pudo eliminar el producto');
+                                                            }
+                                                        }}
+                                                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                                                        title="Eliminar producto sin movimientos"
+                                                    >
+                                                        <Trash2 size={15} />
+                                                    </button>
+                                                )}
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}

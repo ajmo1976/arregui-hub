@@ -660,6 +660,9 @@ export default function SupplierDetail({ supplier, onClose }: SupplierDetailProp
                             ) : (
                                 <div className="space-y-6">
                                     <div className="grid grid-cols-2 gap-6">
+                                        <div className="col-span-2">
+                                            <InfoItem label="Dirección Fiscal" value={supplier.address || 'No registrada'} icon={<X size={0} className="hidden" />} />
+                                        </div>
                                         <InfoItem label="Banco" value={supplier.bank_name || 'No definido'} icon={<CreditCard size={14} />} />
                                         <InfoItem label="Tipo Cuenta" value={supplier.account_type || 'No definido'} icon={<Wallet size={14} />} />
                                         <div className="col-span-2">

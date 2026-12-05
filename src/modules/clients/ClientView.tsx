@@ -110,6 +110,20 @@ export default function ClientView() {
         return 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700';
     };
 
+    if (showForm) {
+        return (
+            <UserForm
+                onClose={() => setShowForm(false)}
+                onSuccess={() => {
+                    setShowForm(false);
+                    fetchUsers();
+                }}
+                initialData={selectedUser}
+                roles={roles}
+            />
+        );
+    }
+
     return (
         <div className="p-8 max-w-[1600px] mx-auto space-y-8">
             {/* Header section matching the design */}
@@ -316,17 +330,6 @@ export default function ClientView() {
             </div>
 
             <AnimatePresence>
-                {showForm && (
-                    <UserForm
-                        onClose={() => setShowForm(false)}
-                        onSuccess={() => {
-                            setShowForm(false);
-                            fetchUsers();
-                        }}
-                        initialData={selectedUser}
-                        roles={roles}
-                    />
-                )}
                 {showRoles && (
                     <RoleManagement
                         onClose={() => {
