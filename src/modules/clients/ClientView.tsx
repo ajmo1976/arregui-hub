@@ -129,7 +129,7 @@ export default function ClientView() {
             {/* Header section matching the design */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="space-y-1">
-                    <h1 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight">Gestión de Clientes y Usuarios</h1>
+                    <h1 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight">Usuarios</h1>
                     <p className="text-gray-500 font-medium tracking-tight">Administración de usuarios del sistema, roles y accesos.</p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -176,7 +176,7 @@ export default function ClientView() {
                         className="bg-primary hover:bg-primary-dark text-white px-6 py-3 rounded-2xl flex items-center gap-2.5 shadow-lg shadow-primary/20 transition-all active:scale-95 text-sm font-bold"
                     >
                         <UserPlus size={18} strokeWidth={2.5} />
-                        <span>Nuevo Cliente</span>
+                        <span>Nuevo Usuario</span>
                     </button>
                 </div>
             </div>

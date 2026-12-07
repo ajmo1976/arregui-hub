@@ -15,11 +15,18 @@ import {
     Hash,
     Briefcase,
     Building2,
-    FileSpreadsheet
+    FileSpreadsheet,
+    Receipt,
+    ExternalLink,
+    CheckCheck,
+    Loader2
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import { useAuthStore } from '../../hooks/useAuth';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { inventoryApi } from '../../services/api';
+import ConvertToInvoiceModal from './ConvertToInvoiceModal';
 
 // Helper functions for timezone-neutral date manipulation
 const getNeutralDateString = (dateStr: string) => {
@@ -62,20 +69,43 @@ interface Props {
     event: any;
     onClose: () => void;
     onEdit?: (event: any) => void;
+    onRefreshEvent?: (updatedEvent: any) => void;
+    onNavigateToInvoice?: (invoiceId: number) => void;
 }
 
-export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
+export default function ServiceDetailView({ event, onClose, onEdit, onRefreshEvent, onNavigateToInvoice }: Props) {
     const { user } = useAuthStore();
     const { formatPrice, canShowPrices } = useCurrency();
     const isBasicUser = user?.role_name?.toLowerCase() === 'básico' || user?.role_name?.toLowerCase() === 'basico';
     if (!event) return null;
 
     const [activeDetailIndex, setActiveDetailIndex] = React.useState(0);
+    const [showConvertModal, setShowConvertModal] = React.useState(false);
+    const [updatingStatus, setUpdatingStatus] = React.useState(false);
 
     const isOwner = user?.is_superuser || Number(event.created_by?.id || event.created_by) === Number(user?.id) || event.responsible === user?.full_name;
+    const isLocked = event.status === 'Facturado' || event.status === 'Cancelado';
+    const hasUnbilledDetails = (event.details || []).some((d: any) => !d.sales_invoice_id);
+    const linkedInvoices: any[] = event.linked_invoices || [];
 
-    const totalAmount = event.details?.reduce((acc: number, d: any) => acc + d.estimated_amount, 0) || 0;
+    const totalAmount = event.details?.reduce((acc: number, d: any) => acc + Number(d.estimated_amount || 0), 0) || 0;
+    const ivaPct = Number(event.iva_percentage || 0);
+    const ivaAmount = totalAmount * (ivaPct / 100);
+    const totalWithIva = totalAmount + ivaAmount;
     const totalAttendees = event.details?.reduce((acc: number, d: any) => acc + d.attendees, 0) || 0;
+
+    const handleMarkExecuted = async () => {
+        setUpdatingStatus(true);
+        try {
+            const res = await inventoryApi.updateServiceEventStatus(event.id, 'Ejecutado');
+            toast.success(`Servicio #${event.id} marcado como EJECUTADO. Listo para facturar.`);
+            if (onRefreshEvent) onRefreshEvent(res.data);
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Error al actualizar estado');
+        } finally {
+            setUpdatingStatus(false);
+        }
+    };
 
     const handlePrint = (detail: any) => {
         const printWindow = window.open('', '_blank');
@@ -879,18 +909,16 @@ export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
                         <div>
                             <div className="flex items-center gap-3">
                                 <h2 className="text-2xl md:text-3xl font-black text-gray-900 dark:text-white tracking-tight leading-none">{event.title}</h2>
-                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border shadow-sm ${
+                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border shadow-sm ${
                                     event.status === 'Abierto'
-                                        ? 'bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-900/20 dark:border-blue-800'
-                                        : event.status === 'Reprogramado'
-                                            ? 'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-900/20 dark:border-amber-800'
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-300'
+                                        : event.status === 'Ejecutado'
+                                            ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/20 dark:border-teal-800 dark:text-teal-300'
                                             : event.status === 'Facturado'
-                                                ? 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-900/20 dark:border-emerald-800'
-                                                : event.status === 'Cobrado'
-                                                    ? 'bg-purple-50 text-purple-600 border-purple-100 dark:bg-purple-900/20 dark:border-purple-800'
-                                                    : event.status === 'Cancelado'
-                                                        ? 'bg-red-50 text-red-600 border-red-100 dark:bg-red-900/20 dark:border-red-800'
-                                                        : 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:border-gray-600'
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-300'
+                                                : event.status === 'Cancelado'
+                                                    ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'
+                                                    : 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:border-gray-600'
                                     }`}>
                                     {event.status}
                                 </span>
@@ -931,34 +959,78 @@ export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
                                         <Building2 size={14} />
                                     </div>
                                     <div className="flex flex-col">
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">Empresa</span>
-                                        <span className="text-[13px] font-bold text-gray-700 dark:text-gray-300 leading-none">{event.company || 'NO ESPECIFICADA'}</span>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">Empresa / Cliente</span>
+                                        <span className="text-[13px] font-bold text-gray-700 dark:text-gray-300 leading-none">
+                                            {event.customer_legal_name || event.company || 'NO ESPECIFICADA'}
+                                            {event.customer_rif ? ` (${event.customer_rif})` : ''}
+                                        </span>
                                     </div>
                                 </div>
-                                {event.invoice_number && (
+                                {(linkedInvoices.length > 0 || event.invoice_number) && (
                                     <>
                                         <div className="hidden sm:block w-px h-8 bg-gray-100 dark:bg-gray-700" />
-                                        <div className="flex items-center gap-2.5">
-                                            <div className="w-8 h-8 rounded-xl bg-purple-50 dark:bg-purple-900/20 flex items-center justify-center text-purple-500">
-                                                <Hash size={14} />
-                                            </div>
-                                            <div className="flex flex-col">
-                                                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">Nº Factura</span>
-                                                <span className="text-[13px] font-bold text-gray-700 dark:text-gray-300 leading-none">{event.invoice_number}</span>
-                                            </div>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            {linkedInvoices.length > 0 ? (
+                                                linkedInvoices.map((li: any) => (
+                                                    <button
+                                                        key={li.id}
+                                                        type="button"
+                                                        onClick={() => onNavigateToInvoice && onNavigateToInvoice(li.id)}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-black hover:bg-emerald-100 transition-all"
+                                                        title="Abrir factura en Cuentas por Cobrar"
+                                                    >
+                                                        <Receipt size={13} />
+                                                        Ver Factura #{li.invoice_number}
+                                                        <ExternalLink size={11} />
+                                                    </button>
+                                                ))
+                                            ) : (
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className="w-8 h-8 rounded-xl bg-purple-50 dark:bg-purple-900/20 flex items-center justify-center text-purple-500">
+                                                        <Hash size={14} />
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">Nº Factura</span>
+                                                        <span className="text-[13px] font-bold text-gray-700 dark:text-gray-300 leading-none">{event.invoice_number}</span>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     </>
                                 )}
                             </div>
                         </div>
                     </div>
-                    <div className="flex items-center gap-3 relative z-10 flex-shrink-0">
-                        {isOwner && onEdit && (
+                    <div className="flex items-center gap-2.5 relative z-10 flex-wrap justify-end">
+                        {!isBasicUser && event.status === 'Abierto' && (
+                            <button
+                                type="button"
+                                disabled={updatingStatus}
+                                onClick={handleMarkExecuted}
+                                className="flex items-center gap-2 px-4 py-2.5 bg-teal-50 hover:bg-teal-100 dark:bg-teal-900/25 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 rounded-2xl font-bold text-sm transition-all active:scale-95 shadow-sm disabled:opacity-50"
+                                title="Confirmar que el evento fue ejecutado en sitio"
+                            >
+                                {updatingStatus ? <Loader2 size={16} className="animate-spin" /> : <CheckCheck size={17} />}
+                                <span>Marcar como Ejecutado</span>
+                            </button>
+                        )}
+                        {!isBasicUser && canShowPrices && event.status !== 'Cancelado' && hasUnbilledDetails && (
+                            <button
+                                type="button"
+                                onClick={() => setShowConvertModal(true)}
+                                className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black text-sm transition-all active:scale-95 shadow-lg shadow-indigo-900/20"
+                                title={event.status === 'Abierto' ? 'Confirmar ejecución y emitir factura fiscal' : 'Emitir factura fiscal en Cuentas por Cobrar'}
+                            >
+                                <Receipt size={17} />
+                                <span>Convertir a Factura</span>
+                            </button>
+                        )}
+                        {isOwner && onEdit && !isLocked && (
                             <button
                                 onClick={() => onEdit(event)}
-                                className="group flex items-center gap-2 px-6 py-2.5 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-700 hover:border-primary/30 text-gray-600 dark:text-gray-300 rounded-2xl font-bold transition-all active:scale-95 shadow-sm"
+                                className="group flex items-center gap-2 px-5 py-2.5 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-700 hover:border-primary/30 text-gray-600 dark:text-gray-300 rounded-2xl font-bold transition-all active:scale-95 shadow-sm"
                             >
-                                <Edit3 size={18} className="text-primary/60 group-hover:text-primary transition-colors" />
+                                <Edit3 size={17} className="text-primary/60 group-hover:text-primary transition-colors" />
                                 <span className="text-sm">Editar</span>
                             </button>
                         )}
@@ -1025,8 +1097,17 @@ export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
                                     <DollarSign size={18} />
                                 </div>
                                 <div className="flex flex-col">
-                                    <span className="text-[9px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">Presupuesto Estimado</span>
-                                    <span className="text-base font-black text-gray-900 dark:text-white leading-none">{formatPrice(totalAmount)}</span>
+                                    <span className="text-[9px] font-black uppercase tracking-widest text-gray-400 leading-none mb-1">
+                                        Subtotal / Total con IVA ({ivaPct}%)
+                                    </span>
+                                    <div className="flex items-baseline gap-2 flex-wrap">
+                                        <span className="text-base font-black text-emerald-600 dark:text-emerald-400 leading-none">
+                                            {formatPrice(totalWithIva)}
+                                        </span>
+                                        <span className="text-[11px] font-bold text-gray-500 leading-none">
+                                            (Sub: {formatPrice(totalAmount)} + IVA: {formatPrice(ivaAmount)})
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
                         ) : (
@@ -1077,7 +1158,14 @@ export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <div className="text-xs font-bold truncate text-gray-900 dark:text-white uppercase tracking-tight">{detail.location || 'Sin Ubicación'}</div>
-                                        <div className="text-[10px] text-gray-500 mt-0.5">{detail.service_time}</div>
+                                        <div className="text-[10px] text-gray-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                            <span>{detail.service_time}</span>
+                                            {detail.sales_invoice_id && (
+                                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 text-[9px] font-black">
+                                                    Fact. #{detail.invoice_number || detail.sales_invoice_id}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </button>
                             ))}
@@ -1254,6 +1342,21 @@ export default function ServiceDetailView({ event, onClose, onEdit }: Props) {
                         </button>
                     </div>
                 </div>
+                {showConvertModal && (
+                    <ConvertToInvoiceModal
+                        events={[event]}
+                        onClose={() => setShowConvertModal(false)}
+                        onSuccess={async () => {
+                            setShowConvertModal(false);
+                            try {
+                                const refreshed = await inventoryApi.getServiceEvent(event.id);
+                                if (onRefreshEvent) onRefreshEvent(refreshed.data);
+                            } catch {
+                                // non-blocking
+                            }
+                        }}
+                    />
+                )}
             </motion.div>
     );
 }

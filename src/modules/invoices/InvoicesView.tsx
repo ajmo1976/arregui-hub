@@ -2516,7 +2516,7 @@ export default function InvoicesView() {
                 <div className="flex flex-col gap-1.5">
                     <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
                         <Receipt size={30} className="text-primary" />
-                        Gestión de Facturas y Notas de Entrega
+                        Gestión de Compras y Gastos
                     </h1>
                     <p className="text-gray-500 dark:text-gray-400">
                         Control centralizado de facturas y consolidación de una o varias Notas de Entrega en Factura con sus soportes.

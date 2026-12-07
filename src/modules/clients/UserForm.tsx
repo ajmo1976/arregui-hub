@@ -76,7 +76,7 @@ export default function UserForm({ onClose, onSuccess, initialData, roles }: Use
                         </div>
                         <div>
                             <h2 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">
-                                {initialData ? 'Editar Cliente / Usuario' : 'Nuevo Cliente / Usuario'}
+                                {initialData ? 'Editar Usuario' : 'Nuevo Usuario'}
                             </h2>
                             <p className="text-xs font-medium text-gray-500 mt-0.5">Complete la información requerida del usuario</p>
                         </div>

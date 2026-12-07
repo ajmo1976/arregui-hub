@@ -213,6 +213,7 @@ export const inventoryApi = {
     createServiceEvent: (data: any) => api.post('/services/events', data),
     getServiceEvent: (id: number) => api.get(`/services/events/${id}`),
     updateServiceEvent: (id: number, data: any) => api.patch(`/services/events/${id}`, data),
+    updateServiceEventStatus: (id: number, status: string) => api.patch(`/services/events/${id}/status`, { status }),
     deleteServiceEvent: (id: number) => api.delete(`/services/events/${id}`),
 
     // Catering Menu
@@ -276,6 +277,81 @@ export const inventoryApi = {
     getExchangeRates: () => api.get(`/economy/rates?_t=${Date.now()}`),
     getLatestRate: () => api.get(`/economy/rates/latest?_t=${Date.now()}`),
     syncExchangeRate: () => api.post('/economy/rates/sync'),
+
+    // Customers (Clientes - Maestro Comercial, Fiscal y Bancario)
+    getCustomers: (params?: { query?: string; only_active?: boolean; include_kpis?: boolean }) =>
+        api.get('/receivables/customers', { params }),
+    getCustomer: (id: number) => api.get(`/receivables/customers/${id}`),
+    getCustomerProfile: (id: number) => api.get(`/receivables/customers/${id}/profile`),
+    checkCustomerCredit: (id: number, amount_usd: number, is_credit: boolean = true) =>
+        api.get(`/receivables/customers/${id}/credit-check`, { params: { amount_usd, is_credit } }),
+    createCustomer: (data: any) => api.post('/receivables/customers', data),
+    updateCustomer: (id: number, data: any) => api.put(`/receivables/customers/${id}`, data),
+    toggleCustomer: (id: number) => api.patch(`/receivables/customers/${id}/toggle`),
+    deleteCustomer: (id: number) => api.delete(`/receivables/customers/${id}`),
+    getCustomerStatementPdfBlob: (id: number, download: boolean = true) =>
+        api.get(`/receivables/customers/${id}/statement.pdf`, {
+            params: { download },
+            responseType: 'blob',
+            timeout: 120000,
+        }),
+    downloadCustomerStatementXlsx: (id: number, defaultFilename?: string) =>
+        downloadFile(`/receivables/customers/${id}/statement.xlsx`, undefined, defaultFilename || `Estado_Cuenta_Cliente_${id}.xlsx`),
+
+    // Accounts Receivable (Cuentas por Cobrar - Facturación y Cobranzas)
+    getReceivablesDashboard: () => api.get('/receivables/dashboard'),
+    getReceivablesCorrelatives: () => api.get('/receivables/correlatives'),
+    updateReceivablesCorrelatives: (data: any) => api.post('/receivables/correlatives', data),
+    getSalesInvoices: (params?: any) => api.get('/receivables/invoices', { params }),
+    getSalesInvoice: (id: number) => api.get(`/receivables/invoices/${id}`),
+    createSalesInvoice: (data: any) => api.post('/receivables/invoices', data),
+    updateSalesInvoice: (id: number, data: any) => api.put(`/receivables/invoices/${id}`, data),
+    convertServicesToInvoice: (data: any) => api.post('/receivables/convert-from-services', data),
+    voidSalesInvoice: (id: number, reason: string) => api.post(`/receivables/invoices/${id}/void`, { reason }),
+    uploadReceivablesAttachment: (data: FormData) =>
+        api.post('/receivables/upload-attachment', data, {
+            headers: { 'Content-Type': undefined },
+        }),
+    recordSalesReceipt: (invoiceId: number, data: any) =>
+        api.post(`/receivables/invoices/${invoiceId}/receipts`, data),
+    deleteSalesReceipt: (invoiceId: number, receiptId: number) =>
+        api.delete(`/receivables/invoices/${invoiceId}/receipts/${receiptId}`),
+    createSalesReceiptBatch: (data: any) =>
+        api.post('/receivables/receipt-batches', data),
+    getSalesReceiptBatch: (batchId: number) =>
+        api.get(`/receivables/receipt-batches/${batchId}`),
+    deleteSalesReceiptBatch: (batchId: number) =>
+        api.delete(`/receivables/receipt-batches/${batchId}`),
+    getSalesReceiptBatchPdfBlob: (batchId: number, download: boolean = false) =>
+        api.get(`/receivables/receipt-batches/${batchId}/receipt.pdf`, {
+            params: { download },
+            responseType: 'blob',
+            timeout: 120000,
+        }),
+    getSalesInvoicePdfBlob: (id: number, download: boolean = false) =>
+        api.get(`/receivables/invoices/${id}/invoice.pdf`, {
+            params: { download },
+            responseType: 'blob',
+            timeout: 120000,
+        }),
+    getSalesInvoiceServiceAnnexPdfBlob: (id: number, download: boolean = false) =>
+        api.get(`/receivables/invoices/${id}/service-annex.pdf`, {
+            params: { download },
+            responseType: 'blob',
+            timeout: 120000,
+        }),
+    getSalesReceiptPdfBlob: (receiptId: number, download: boolean = false) =>
+        api.get(`/receivables/receipts/${receiptId}/receipt.pdf`, {
+            params: { download },
+            responseType: 'blob',
+            timeout: 120000,
+        }),
+    getSalesAccountingPacketBlob: (id: number, params?: Record<string, any>) =>
+        api.get(`/receivables/invoices/${id}/accounting-packet.pdf`, {
+            params,
+            responseType: 'blob',
+            timeout: 120000,
+        }),
 };
 
 export default api;

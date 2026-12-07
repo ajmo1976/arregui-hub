@@ -3,7 +3,7 @@ import {
     X, Shield, Plus, Edit2, Trash2,
     Loader2, AlertTriangle,
     Lock, LayoutDashboard, Package, Truck, Users,
-    Settings, ScrollText, Calendar, Utensils
+    Settings, ScrollText, Calendar, Utensils, Building2, Wallet, Receipt
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { inventoryApi } from '../../services/api';
@@ -17,12 +17,29 @@ interface RoleManagementProps {
 const MODULE_ICONS: any = {
     dashboard: LayoutDashboard,
     inventory: Package,
+    invoices: Receipt,
+    receivables: Wallet,
+    customers: Building2,
     suppliers: Truck,
     clients: Users,
     events: Calendar,
     catering: Utensils,
     logs: ScrollText,
     settings: Settings
+};
+
+const MODULE_LABELS: Record<string, string> = {
+    dashboard: 'Dashboard',
+    inventory: 'Inventario',
+    invoices: 'Cuentas por Pagar',
+    receivables: 'Cuentas por Cobrar',
+    customers: 'Clientes',
+    suppliers: 'Proveedores',
+    clients: 'Usuarios',
+    events: 'Calendario',
+    catering: 'Servicios',
+    logs: 'Registros',
+    settings: 'Configuración',
 };
 
 export default function RoleManagement({ onClose }: RoleManagementProps) {
@@ -144,7 +161,7 @@ export default function RoleManagement({ onClose }: RoleManagementProps) {
                                                 return (
                                                     <div key={mod} className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-lg text-[10px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-tight shadow-sm">
                                                         <Icon size={12} className="text-primary/60" />
-                                                        {mod}
+                                                        {MODULE_LABELS[mod] || mod}
                                                     </div>
                                                 );
                                             })}

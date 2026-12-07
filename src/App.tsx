@@ -15,7 +15,9 @@ import {
     X,
     Sun,
     Moon,
-    LogOut
+    LogOut,
+    Building2,
+    Wallet
 } from 'lucide-react';
 import { Toaster } from 'sonner';
 
@@ -26,6 +28,8 @@ import LandingPage from './components/LandingPage';
 import { useAuthStore } from './hooks/useAuth';
 import SupplierView from './modules/suppliers/SupplierView';
 import ClientView from './modules/clients/ClientView';
+import CustomerView from './modules/customers/CustomerView';
+import ReceivablesView from './modules/receivables/ReceivablesView';
 import ServicesView from './modules/services/ServicesView';
 import ServicesCalendar from './modules/services/ServicesCalendar';
 import SystemSettings from './modules/system/SystemSettings';
@@ -75,7 +79,7 @@ const DashboardGrid = ({ modules, onNavigate, user }: { modules: any[], onNaviga
                             </div>
                             <div className="w-full space-y-4">
                                 <div className="w-full h-px bg-white/20" />
-                                <span className="block text-xl font-black tracking-[0.2em] uppercase text-center">{mod.label}</span>
+                                <span className={`block font-black uppercase text-center leading-tight ${mod.label.length > 14 ? 'text-base tracking-[0.12em]' : 'text-xl tracking-[0.2em]'}`}>{mod.label}</span>
                             </div>
                         </motion.button>
                     );
@@ -85,7 +89,7 @@ const DashboardGrid = ({ modules, onNavigate, user }: { modules: any[], onNaviga
     );
 };
 
-type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
+type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'receivables' | 'customers' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
 
 export default function App() {
     const { user, isAuthenticated, logout } = useAuthStore();
@@ -94,6 +98,7 @@ export default function App() {
     const [isDarkMode, setIsDarkMode] = useState(false);
     const [showLanding, setShowLanding] = useState(true);
     const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+    const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
     const activeModuleRef = useRef<ModuleId>(activeModule);
 
     useEffect(() => {
@@ -106,6 +111,7 @@ export default function App() {
 
         if (targetModule === 'menu') {
             setSelectedEventId(null);
+            setSelectedInvoiceId(null);
             setActiveModule('menu');
             window.history.replaceState({ module: 'menu' }, '', window.location.pathname);
         } else {
@@ -176,9 +182,11 @@ export default function App() {
         { id: 'events', label: 'Calendario', icon: Calendar, color: 'bg-[#42a5f5]' },
         { id: 'catering', label: 'Servicios', icon: UtensilsCrossed, color: 'bg-[#f06292]' },
         { id: 'inventory', label: 'Inventario', icon: Package, color: 'bg-[#fbc02d]' },
-        { id: 'invoices', label: 'Facturas', icon: Receipt, color: 'bg-[#5c6bc0]' },
+        { id: 'invoices', label: 'Cuentas por Pagar', icon: Receipt, color: 'bg-[#5c6bc0]' },
+        { id: 'receivables', label: 'Cuentas por Cobrar', icon: Wallet, color: 'bg-[#00897b]' },
+        { id: 'customers', label: 'Clientes', icon: Building2, color: 'bg-[#00acc1]' },
         { id: 'logs', label: 'Registros', icon: ClipboardList, color: 'bg-[#7986cb]' },
-        { id: 'clients', label: 'Clientes', icon: Users, color: 'bg-[#26a69a]' },
+        { id: 'clients', label: 'Usuarios', icon: Users, color: 'bg-[#26a69a]' },
         { id: 'suppliers', label: 'Proveedores', icon: Truck, color: 'bg-[#ff9800]' },
         { id: 'settings', label: 'Configuración', icon: Settings, color: 'bg-[#455a64]' },
     ];
@@ -202,10 +210,25 @@ export default function App() {
                 <ServicesView
                     initialSelectedEventId={selectedEventId}
                     onClearRoute={() => setSelectedEventId(null)}
+                    onNavigateToInvoice={(invoiceId) => {
+                        setSelectedInvoiceId(invoiceId);
+                        navigateToModule('receivables');
+                    }}
                 />
             );
             case 'inventory': return <InventoryView />;
             case 'invoices': return <InvoicesView />;
+            case 'receivables': return (
+                <ReceivablesView
+                    initialSelectedInvoiceId={selectedInvoiceId}
+                    onClearRoute={() => setSelectedInvoiceId(null)}
+                    onNavigateToService={(eventId) => {
+                        setSelectedEventId(eventId);
+                        navigateToModule('catering');
+                    }}
+                />
+            );
+            case 'customers': return <CustomerView />;
             case 'suppliers': return <SupplierView />;
             case 'logs': return <DailyRecordsView />;
             case 'clients': return <ClientView />;

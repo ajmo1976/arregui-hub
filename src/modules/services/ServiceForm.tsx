@@ -14,20 +14,20 @@ interface ServiceFormProps {
 export default function ServiceForm({ onClose, initialData }: ServiceFormProps) {
     const { formatPrice, canShowPrices } = useCurrency();
     const [loading, setLoading] = useState(false);
-    const [eventStatuses, setEventStatuses] = useState<any[]>([]);
+    const [customers, setCustomers] = useState<any[]>([]);
     const [currentStep, setCurrentStep] = useState(1);
     const [activeDetailIndex, setActiveDetailIndex] = useState(0);
 
     React.useEffect(() => {
-        const fetchParams = async () => {
+        const fetchCustomers = async () => {
             try {
-                const res = await inventoryApi.getParameters('event_status');
-                setEventStatuses(res.data.filter((p: any) => p.is_active));
+                const res = await inventoryApi.getCustomers({ only_active: true, include_kpis: false });
+                setCustomers(res.data || []);
             } catch (err) {
                 console.error(err);
             }
         };
-        fetchParams();
+        fetchCustomers();
     }, []);
 
     const [eventData, setEventData] = useState({
@@ -35,11 +35,15 @@ export default function ServiceForm({ onClose, initialData }: ServiceFormProps) 
         responsible: initialData?.responsible || '',
         cost_center: initialData?.cost_center || '',
         company: initialData?.company || '',
+        customer_id: initialData?.customer_id ? String(initialData.customer_id) : '',
         status: initialData?.status || 'Abierto',
         status_date: initialData?.status_date ? new Date(initialData.status_date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
         invoice_number: initialData?.invoice_number || '',
         request_date: initialData?.request_date ? new Date(initialData.request_date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
     });
+
+    const selectedCustomer = customers.find((c) => String(c.id) === String(eventData.customer_id)) || null;
+    const isLocked = initialData?.status === 'Facturado' || initialData?.status === 'Cancelado';
 
     const [details, setDetails] = useState<any[]>(
         initialData?.details?.map((d: any) => ({
@@ -101,6 +105,8 @@ export default function ServiceForm({ onClose, initialData }: ServiceFormProps) 
         try {
             const payload = {
                 ...eventData,
+                customer_id: eventData.customer_id ? parseInt(eventData.customer_id, 10) : null,
+                company: selectedCustomer ? selectedCustomer.legal_name : eventData.company,
                 title: eventData.title.trim() || 'Servicio',
                 request_date: eventData.request_date ? new Date(eventData.request_date).toISOString() : new Date().toISOString(),
                 status_date: eventData.status_date ? new Date(eventData.status_date).toISOString() : new Date().toISOString(),
@@ -176,25 +182,62 @@ export default function ServiceForm({ onClose, initialData }: ServiceFormProps) 
                                 </div>
                             </div>
                             <div className="space-y-1.5">
-                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1">Empresa</label>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1">Empresa / Cliente Vinculado *</label>
                                 <div className="relative">
                                     <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                                    <input type="text" className="w-full pl-10 pr-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl" value={eventData.company} onChange={e => setEventData({ ...eventData, company: e.target.value })} />
+                                    <select
+                                        disabled={isLocked}
+                                        className="w-full pl-10 pr-8 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl appearance-none text-sm font-semibold dark:text-white disabled:opacity-60"
+                                        value={eventData.customer_id}
+                                        onChange={e => {
+                                            const cid = e.target.value;
+                                            const cust = customers.find(c => String(c.id) === cid);
+                                            setEventData({
+                                                ...eventData,
+                                                customer_id: cid,
+                                                company: cust ? cust.legal_name : eventData.company,
+                                            });
+                                        }}
+                                    >
+                                        <option value="">
+                                            {eventData.company ? `Sin vincular (${eventData.company}) — Seleccionar Cliente...` : 'Seleccionar Cliente del Maestro...'}
+                                        </option>
+                                        {customers.map(c => (
+                                            <option key={c.id} value={String(c.id)}>
+                                                {c.legal_name} ({c.rif})
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
+                                {selectedCustomer && (
+                                    <div className="mt-1.5 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200/70 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span className="font-mono font-black">{selectedCustomer.rif}</span>
+                                        <span>• {selectedCustomer.payment_condition} ({selectedCustomer.credit_days}d)</span>
+                                        <span>• {selectedCustomer.iva_condition}</span>
+                                    </div>
+                                )}
                             </div>
                             <div className="space-y-1.5">
                                 <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1">Centro de Costo</label>
                                 <div className="relative">
                                     <Hash className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                                    <input type="text" className="w-full pl-10 pr-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl" value={eventData.cost_center} onChange={e => setEventData({ ...eventData, cost_center: e.target.value })} />
+                                    <input type="text" disabled={isLocked} className="w-full pl-10 pr-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl disabled:opacity-60" value={eventData.cost_center} onChange={e => setEventData({ ...eventData, cost_center: e.target.value })} />
                                 </div>
                             </div>
                             <div className="space-y-1.5">
-                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1">Estado</label>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1">Estado del Servicio</label>
                                 <div className="relative">
                                     <Activity className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                                    <select className="w-full pl-10 pr-8 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl appearance-none" value={eventData.status} onChange={e => setEventData({ ...eventData, status: e.target.value })}>
-                                        {eventStatuses.map(es => <option key={es.id} value={es.value}>{es.name}</option>)}
+                                    <select
+                                        disabled={isLocked}
+                                        className="w-full pl-10 pr-8 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl appearance-none font-bold text-sm dark:text-white disabled:opacity-60"
+                                        value={eventData.status}
+                                        onChange={e => setEventData({ ...eventData, status: e.target.value })}
+                                    >
+                                        <option value="Abierto">Abierto (Programado)</option>
+                                        <option value="Ejecutado">Ejecutado (Listo para facturar)</option>
+                                        <option value="Cancelado">Cancelado</option>
+                                        {eventData.status === 'Facturado' && <option value="Facturado">Facturado</option>}
                                     </select>
                                 </div>
                             </div>

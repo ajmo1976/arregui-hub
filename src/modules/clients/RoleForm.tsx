@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
     X, Shield, Save, Loader2,
     LayoutDashboard, Package, Receipt, Truck, Users,
-    Settings, ScrollText, Calendar, Utensils
+    Settings, ScrollText, Calendar, Utensils, Building2, Wallet
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { inventoryApi } from '../../services/api';
@@ -17,9 +17,11 @@ interface RoleFormProps {
 const AVAILABLE_MODULES = [
     { id: 'dashboard', label: 'Tablero (Dashboard)', icon: LayoutDashboard },
     { id: 'inventory', label: 'Inventario', icon: Package },
-    { id: 'invoices', label: 'Facturas', icon: Receipt },
+    { id: 'invoices', label: 'Cuentas por Pagar', icon: Receipt },
+    { id: 'receivables', label: 'Cuentas por Cobrar', icon: Wallet },
+    { id: 'customers', label: 'Clientes', icon: Building2 },
     { id: 'suppliers', label: 'Proveedores', icon: Truck },
-    { id: 'clients', label: 'Clientes y Usuarios', icon: Users },
+    { id: 'clients', label: 'Usuarios', icon: Users },
     { id: 'events', label: 'Calendario', icon: Calendar },
     { id: 'catering', label: 'Catering', icon: Utensils },
     { id: 'logs', label: 'Bitácora', icon: ScrollText },

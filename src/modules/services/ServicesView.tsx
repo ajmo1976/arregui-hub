@@ -13,7 +13,10 @@ import {
     Trash2,
     Copy,
     Printer,
-    FileSpreadsheet
+    FileSpreadsheet,
+    Receipt,
+    CheckCheck,
+    ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -21,6 +24,7 @@ import { inventoryApi } from '../../services/api';
 import ServiceForm from './ServiceForm';
 import MenuManagement from './MenuManagement';
 import ServiceDetailView from './ServiceDetailView';
+import ConvertToInvoiceModal from './ConvertToInvoiceModal';
 import { useAuthStore } from '../../hooks/useAuth';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { normalizeSearchText } from '../../utils/search';
@@ -46,9 +50,10 @@ const formatNeutralDate = (dateStr: string) => {
 interface ServicesViewProps {
     initialSelectedEventId?: number | null;
     onClearRoute?: () => void;
+    onNavigateToInvoice?: (invoiceId: number) => void;
 }
 
-export default function ServicesView({ initialSelectedEventId, onClearRoute }: ServicesViewProps) {
+export default function ServicesView({ initialSelectedEventId, onClearRoute, onNavigateToInvoice }: ServicesViewProps) {
     const [events, setEvents] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -56,9 +61,11 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
     const [activeTab, setActiveTab] = useState<'events' | 'menu'>('events');
     const [selectedEvent, setSelectedEvent] = useState<any>(null);
     const [editingEvent, setEditingEvent] = useState<any>(null);
+    const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
+    const [convertTargetEvents, setConvertTargetEvents] = useState<any[] | null>(null);
     const { user } = useAuthStore();
     const isBasicUser = user?.role_name?.toLowerCase() === 'básico' || user?.role_name?.toLowerCase() === 'basico';
-    const { canShowPrices, formatPrice } = useCurrency();
+    const { canShowPrices, formatPrice, exchangeRate } = useCurrency();
 
     // Filtros avanzados
     const [showFilters, setShowFilters] = useState(false);
@@ -103,7 +110,33 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
 
     const handleEdit = (e: React.MouseEvent | null, ev: any) => {
         if (e) e.stopPropagation();
+        if (ev.status === 'Facturado' || ev.status === 'Cancelado') {
+            toast.warning(`El servicio #${ev.id} está ${ev.status} y su edición está bloqueada.`);
+            return;
+        }
         setEditingEvent(ev);
+    };
+
+    const handleQuickMarkExecuted = async (e: React.MouseEvent, ev: any) => {
+        e.stopPropagation();
+        try {
+            await inventoryApi.updateServiceEventStatus(ev.id, 'Ejecutado');
+            toast.success(`Servicio #${ev.id} marcado como EJECUTADO.`);
+            fetchEvents();
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'No se pudo cambiar el estado');
+        }
+    };
+
+    const isServiceSelectable = (ev: any) =>
+        (ev.status === 'Ejecutado' || ev.status === 'Abierto') && !ev.sales_invoice_id;
+
+    const toggleSelectService = (e: React.MouseEvent, ev: any) => {
+        e.stopPropagation();
+        if (!isServiceSelectable(ev)) return;
+        setSelectedServiceIds((prev) =>
+            prev.includes(ev.id) ? prev.filter((id) => id !== ev.id) : [...prev, ev.id]
+        );
     };
 
     const handleDuplicate = (e: React.MouseEvent, ev: any) => {
@@ -1332,10 +1365,46 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                         setSelectedEvent(null);
                         handleEdit(null as any, ev);
                     }}
+                    onRefreshEvent={(updated) => {
+                        setSelectedEvent(updated);
+                        fetchEvents();
+                    }}
+                    onNavigateToInvoice={onNavigateToInvoice}
                 />
             </div>
         );
     }
+
+    // Batch selection validation (Ejecutado or Abierto unbilled services of the same Client)
+    const selectedEventsObjs = events.filter((ev) => selectedServiceIds.includes(ev.id) && isServiceSelectable(ev));
+    const selectedCustomerKeys = Array.from(
+        new Set(
+            selectedEventsObjs.map((ev) =>
+                ev.customer_id ? `cid:${ev.customer_id}` : `name:${(ev.company || '').trim().toLowerCase()}`
+            )
+        )
+    );
+    const sameClientSelected = selectedCustomerKeys.length === 1;
+    const canBatchInvoice = selectedEventsObjs.length >= 1 && sameClientSelected;
+
+    const selectedSummary = selectedEventsObjs.reduce(
+        (acc, ev) => {
+            const unbilledDetails = (ev.details || []).filter((d: any) => !d.sales_invoice_id);
+            const sub = unbilledDetails.reduce((s: number, d: any) => s + Number(d.estimated_amount || 0), 0);
+            const ivaPct = Number(ev.iva_percentage ?? 16);
+            const iva = sub * (ivaPct / 100);
+            acc.subtotalUsd += sub;
+            acc.ivaUsd += iva;
+            acc.totalUsd += sub + iva;
+            return acc;
+        },
+        { subtotalUsd: 0, ivaUsd: 0, totalUsd: 0 }
+    );
+    const selectedTotalVes = exchangeRate > 0 ? selectedSummary.totalUsd * exchangeRate : 0;
+    const selectablePaginated = paginatedEvents.filter(isServiceSelectable);
+    const allPageSelected =
+        selectablePaginated.length > 0 &&
+        selectablePaginated.every((ev) => selectedServiceIds.includes(ev.id));
 
     return (
         <div className="p-8 max-w-[1600px] mx-auto space-y-8 font-inter">
@@ -1554,10 +1623,9 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                                             >
                                                 <option value="">Todos</option>
                                                 <option value="Abierto">Abierto</option>
-                                                <option value="Cancelado">Cancelado</option>
-                                                <option value="Reprogramado">Reprogramado</option>
-                                                <option value="Cerrado">Cerrado</option>
+                                                <option value="Ejecutado">Ejecutado</option>
                                                 <option value="Facturado">Facturado</option>
+                                                <option value="Cancelado">Cancelado</option>
                                             </select>
                                         </div>
                                     </div>
@@ -1566,26 +1634,100 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                         </AnimatePresence>
                     </div>
 
+                    {/* Floating Batch Billing Action Bar */}
+                    {selectedEventsObjs.length > 0 && !isBasicUser && canShowPrices && (
+                        <div className="sticky top-2 z-20 bg-indigo-50 dark:bg-indigo-950/95 border-2 border-indigo-400 dark:border-indigo-700 rounded-2xl px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg animate-in fade-in slide-in-from-top-2 duration-200">
+                            <div className="flex items-start sm:items-center gap-3.5 text-sm">
+                                <span className="w-9 h-9 rounded-full bg-indigo-600 text-white font-black flex items-center justify-center shrink-0">
+                                    {selectedEventsObjs.length}
+                                </span>
+                                <div className="space-y-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-black text-gray-900 dark:text-white">
+                                            {selectedEventsObjs.length} servicio{selectedEventsObjs.length === 1 ? '' : 's'} seleccionado{selectedEventsObjs.length === 1 ? '' : 's'}
+                                        </span>
+                                        {sameClientSelected ? (
+                                            <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                                                · {selectedEventsObjs[0]?.customer_legal_name || selectedEventsObjs[0]?.company || 'Sin cliente vinculado'}
+                                            </span>
+                                        ) : (
+                                            <span className="px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-xs font-black">
+                                                Selecciona servicios de un mismo cliente
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-gray-700 dark:text-gray-300">
+                                        <span>Subtotal: <strong>${selectedSummary.subtotalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                                        <span>IVA: <strong>${selectedSummary.ivaUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                                        <span className="text-emerald-700 dark:text-emerald-300 font-black">
+                                            Total: ${selectedSummary.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            {selectedTotalVes > 0 && (
+                                                <> · Bs. {selectedTotalVes.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
+                                            )}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedServiceIds([])}
+                                    className="px-4 py-2 text-xs font-bold text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
+                                >
+                                    Limpiar
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={!canBatchInvoice}
+                                    onClick={() => setConvertTargetEvents(selectedEventsObjs)}
+                                    title={!sameClientSelected ? 'Selecciona servicios de un mismo cliente' : 'Facturar servicios seleccionados'}
+                                    className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-black rounded-xl shadow-md transition-all active:scale-95"
+                                >
+                                    <Receipt size={16} />
+                                    Facturar Seleccionados ({selectedEventsObjs.length})
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Main Content Table (Like Image 4) */}
                     <div className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="border-b border-gray-50 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/50">
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Registro</th>
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Servicio / Responsable</th>
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Fecha y Lugar</th>
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Logística</th>
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Estado</th>
-                                        {canShowPrices && <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Monto</th>}
-                                        <th className="px-8 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400 text-right">Acciones</th>
+                                        {!isBasicUser && canShowPrices && (
+                                            <th className="pl-6 pr-2 py-5 w-10">
+                                                <input
+                                                    type="checkbox"
+                                                    disabled={selectablePaginated.length === 0}
+                                                    checked={allPageSelected}
+                                                    onChange={(e) => {
+                                                        if (e.target.checked) {
+                                                            setSelectedServiceIds(selectablePaginated.map((s) => s.id));
+                                                        } else {
+                                                            setSelectedServiceIds([]);
+                                                        }
+                                                    }}
+                                                    title="Seleccionar servicios facturables visibles"
+                                                    className="w-4 h-4 rounded text-indigo-600 cursor-pointer disabled:opacity-25"
+                                                />
+                                            </th>
+                                        )}
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Registro</th>
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Servicio / Responsable</th>
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Fecha y Lugar</th>
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Logística</th>
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Estado</th>
+                                        {canShowPrices && <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400">Monto (+IVA)</th>}
+                                        <th className="px-6 py-5 text-[11px] font-black uppercase tracking-widest text-gray-400 text-right">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                                     <AnimatePresence>
                                         {loading ? (
                                             <tr>
-                                                <td colSpan={7} className="px-8 py-20 text-center">
+                                                <td colSpan={8} className="px-8 py-20 text-center">
                                                     <div className="flex flex-col items-center gap-3">
                                                         <Loader2 className="animate-spin text-primary" size={40} />
                                                         <span className="text-gray-500 font-medium">Cargando servicios...</span>
@@ -1594,7 +1736,7 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                                             </tr>
                                         ) : filteredEvents.length === 0 ? (
                                             <tr>
-                                                <td colSpan={7} className="px-8 py-20 text-center">
+                                                <td colSpan={8} className="px-8 py-20 text-center">
                                                     <div className="flex flex-col items-center gap-3 text-gray-400">
                                                         <Plus size={48} strokeWidth={1} />
                                                         <p className="font-medium">No se encontraron servicios registrados.</p>
@@ -1608,10 +1750,26 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                                                     initial={{ opacity: 0, y: 10 }}
                                                     animate={{ opacity: 1, y: 0 }}
                                                     transition={{ delay: index * 0.05 }}
-                                                    className="hover:bg-primary/[0.02] transition-colors group cursor-pointer"
+                                                    className={`hover:bg-primary/[0.02] transition-colors group cursor-pointer ${selectedServiceIds.includes(ev.id) ? 'bg-indigo-50/50 dark:bg-indigo-900/15' : ''}`}
                                                     onClick={() => setSelectedEvent(ev)}
                                                 >
-                                                    <td className="px-8 py-6">
+                                                    {!isBasicUser && canShowPrices && (
+                                                        <td className="pl-6 pr-2 py-6" onClick={(e) => toggleSelectService(e, ev)}>
+                                                            <input
+                                                                type="checkbox"
+                                                                disabled={!isServiceSelectable(ev)}
+                                                                checked={selectedServiceIds.includes(ev.id)}
+                                                                onChange={() => {}}
+                                                                title={
+                                                                    isServiceSelectable(ev)
+                                                                        ? 'Seleccionar para facturación agrupada'
+                                                                        : 'Solo servicios Ejecutados o Abiertos sin facturar'
+                                                                }
+                                                                className="w-4 h-4 rounded text-indigo-600 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                                                            />
+                                                        </td>
+                                                    )}
+                                                    <td className="px-6 py-6">
                                                         <div className="flex flex-col gap-1">
                                                             <span className="font-black text-primary text-sm">#{ev.id}</span>
                                                             <span className="text-gray-500 text-xs font-medium">
@@ -1690,60 +1848,105 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td className="px-8 py-6">
-                                                        <span className={`px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${
-                                                            ev.status === 'Abierto'
-                                                                ? 'bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-900/20 dark:border-blue-800'
-                                                                : ev.status === 'Reprogramado'
-                                                                    ? 'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-900/20 dark:border-amber-800'
-                                                                    : ev.status === 'Facturado'
-                                                                        ? 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-900/20 dark:border-emerald-800'
-                                                                        : ev.status === 'Cobrado'
-                                                                            ? 'bg-purple-50 text-purple-600 border-purple-100 dark:bg-purple-900/20 dark:border-purple-800'
+                                                    <td className="px-6 py-6">
+                                                        <div className="flex flex-col items-start gap-1.5">
+                                                            <span className={`px-3.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${
+                                                                ev.status === 'Abierto'
+                                                                    ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-300'
+                                                                    : ev.status === 'Ejecutado'
+                                                                        ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/20 dark:border-teal-800 dark:text-teal-300'
+                                                                        : ev.status === 'Facturado'
+                                                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-300'
                                                                             : ev.status === 'Cancelado'
-                                                                                ? 'bg-red-50 text-red-600 border-red-100 dark:bg-red-900/20 dark:border-red-800'
+                                                                                ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'
                                                                                 : 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:border-gray-600'
-                                                            }`}>
-                                                            {ev.status}
-                                                        </span>
-                                                    </td>
-                                                    {canShowPrices && (
-                                                        <td className="px-8 py-6">
-                                                            <span className="font-black text-gray-900 dark:text-white text-lg">
-                                                                {formatPrice(ev.details?.reduce((acc: number, d: any) => acc + d.estimated_amount, 0) || 0)}
+                                                                }`}>
+                                                                {ev.status}
                                                             </span>
-                                                        </td>
-                                                    )}
-                                                    <td className="px-8 py-6 text-right">
-                                                        <div className="flex items-center justify-end gap-2">
+                                                            {ev.sales_invoice_id && ev.invoice_number && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        if (onNavigateToInvoice) onNavigateToInvoice(ev.sales_invoice_id);
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100/80 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-300 text-[10px] font-black hover:underline"
+                                                                    title="Ver factura en Cuentas por Cobrar"
+                                                                >
+                                                                    <Receipt size={10} /> Ver Factura {ev.invoice_number}
+                                                                    <ExternalLink size={9} />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    {canShowPrices && (() => {
+                                                        const sub = ev.details?.reduce((acc: number, d: any) => acc + Number(d.estimated_amount || 0), 0) || 0;
+                                                        const totIva = sub * (1 + Number(ev.iva_percentage || 0) / 100);
+                                                        return (
+                                                            <td className="px-6 py-6 whitespace-nowrap">
+                                                                <div className="font-black text-gray-900 dark:text-white text-base">
+                                                                    {formatPrice(totIva)}
+                                                                </div>
+                                                                <div className="text-[10px] font-bold text-gray-400">
+                                                                    Sub: {formatPrice(sub)}
+                                                                </div>
+                                                            </td>
+                                                        );
+                                                    })()}
+                                                    <td className="px-6 py-6 text-right">
+                                                        <div className="flex items-center justify-end gap-1.5">
+                                                            {!isBasicUser && ev.status === 'Abierto' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => handleQuickMarkExecuted(e, ev)}
+                                                                    className="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-900/20 text-teal-600 dark:text-teal-400 transition-colors"
+                                                                    title="Marcar como Ejecutado"
+                                                                >
+                                                                    <CheckCheck size={16} />
+                                                                </button>
+                                                            )}
+                                                            {!isBasicUser && canShowPrices && ev.status !== 'Cancelado' && ev.status !== 'Facturado' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setConvertTargetEvents([ev]);
+                                                                    }}
+                                                                    className="p-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 transition-colors"
+                                                                    title="Convertir a Factura"
+                                                                >
+                                                                    <Receipt size={16} />
+                                                                </button>
+                                                            )}
                                                             {(user?.is_superuser || !canShowPrices || Number(ev.created_by?.id || ev.created_by) === Number(user?.id)) && (
                                                                 <>
                                                                     <button
                                                                         onClick={(e) => handleDuplicate(e, ev)}
-                                                                        className="p-2.5 rounded-xl hover:bg-primary/5 dark:hover:bg-primary/10 transition-colors text-gray-400 hover:text-primary"
+                                                                        className="p-2 rounded-xl hover:bg-primary/5 dark:hover:bg-primary/10 transition-colors text-gray-400 hover:text-primary"
                                                                         title="Duplicar Evento"
                                                                     >
-                                                                        <Copy size={18} />
+                                                                        <Copy size={16} />
                                                                     </button>
-                                                                    <button
-                                                                        onClick={(e) => handleEdit(e, ev)}
-                                                                        className="p-2.5 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors text-gray-400 hover:text-blue-600"
-                                                                        title="Editar"
-                                                                    >
-                                                                        <Edit3 size={18} />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={(e) => handleDelete(e, ev.id)}
-                                                                        className="p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-gray-400 hover:text-red-600"
-                                                                        title="Eliminar"
-                                                                    >
-                                                                        <Trash2 size={18} />
-                                                                    </button>
+                                                                    {ev.status !== 'Facturado' && ev.status !== 'Cancelado' && (
+                                                                        <>
+                                                                            <button
+                                                                                onClick={(e) => handleEdit(e, ev)}
+                                                                                className="p-2 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors text-gray-400 hover:text-blue-600"
+                                                                                title="Editar"
+                                                                            >
+                                                                                <Edit3 size={16} />
+                                                                            </button>
+                                                                            <button
+                                                                                onClick={(e) => handleDelete(e, ev.id)}
+                                                                                className="p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-gray-400 hover:text-red-600"
+                                                                                title="Eliminar"
+                                                                            >
+                                                                                <Trash2 size={16} />
+                                                                            </button>
+                                                                        </>
+                                                                    )}
                                                                 </>
                                                             )}
-                                                            <button className="p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-400 hover:text-gray-900 dark:hover:text-white">
-                                                                <MoreVertical size={20} />
-                                                            </button>
                                                         </div>
                                                     </td>
                                                 </motion.tr>
@@ -1782,7 +1985,17 @@ export default function ServicesView({ initialSelectedEventId, onClearRoute }: S
                         )}
                     </div>
 
-                    {/* early returns handle form and detail views */}
+                    {convertTargetEvents && convertTargetEvents.length > 0 && (
+                        <ConvertToInvoiceModal
+                            events={convertTargetEvents}
+                            onClose={() => setConvertTargetEvents(null)}
+                            onSuccess={() => {
+                                setConvertTargetEvents(null);
+                                setSelectedServiceIds([]);
+                                fetchEvents();
+                            }}
+                        />
+                    )}
                 </>
             ) : (
                 <MenuManagement />
