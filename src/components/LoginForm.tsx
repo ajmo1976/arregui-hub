@@ -34,18 +34,23 @@ export default function LoginForm() {
                     auto_select: false,
                     cancel_on_tap_outside: true,
                 });
-                window.google.accounts.id.renderButton(
-                    document.getElementById("googleBtn"),
-                    {
-                        theme: "outline",
-                        size: "large",
-                        type: "standard",
-                        shape: "pill",
-                        text: "continue_with",
-                        logo_alignment: "left",
-                        width: "100%"
-                    }
-                );
+                const googleBtnEl = document.getElementById("googleBtn");
+                if (googleBtnEl) {
+                    const containerWidth = googleBtnEl.offsetWidth || 340;
+                    const clampedWidth = Math.min(Math.max(containerWidth, 240), 400);
+                    window.google.accounts.id.renderButton(
+                        googleBtnEl,
+                        {
+                            theme: "outline",
+                            size: "large",
+                            type: "standard",
+                            shape: "pill",
+                            text: "continue_with",
+                            logo_alignment: "left",
+                            width: clampedWidth
+                        }
+                    );
+                }
             }
         };
 

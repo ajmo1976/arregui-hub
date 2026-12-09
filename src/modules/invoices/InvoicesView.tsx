@@ -129,6 +129,11 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
     const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [previewAsset, setPreviewAsset] = useState<{ url: string; title: string } | null>(null);
+    const [previewLoadError, setPreviewLoadError] = useState(false);
+
+    useEffect(() => {
+        setPreviewLoadError(false);
+    }, [previewAsset?.url]);
 
     // Direct attachment upload ref inside Detail View
     const detailInvoiceUploadRef = useRef<HTMLInputElement | null>(null);
@@ -564,6 +569,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
             const res = await inventoryApi.getPaymentVoucherBlob(selectedInvoice.id, payment.id, {
                 download: mode === 'download',
             });
+            const missingCount = Number(res.headers?.['x-missing-attachments'] || 0);
             const blob = new Blob([res.data], { type: 'application/pdf' });
             const blobUrl = URL.createObjectURL(blob);
             if (mode === 'download') {
@@ -575,11 +581,19 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                 link.click();
                 document.body.removeChild(link);
                 setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-                toast.success('Comprobante de Pago descargado.');
+                if (missingCount > 0) {
+                    toast.warning('Comprobante descargado, pero la evidencia bancaria adjunta no se encontró en el servidor. Vuelve a subirla desde "Editar pago".');
+                } else {
+                    toast.success('Comprobante de Pago descargado.');
+                }
             } else {
                 const printWin = window.open(blobUrl, '_blank');
                 if (printWin) {
-                    toast.success('Comprobante de Pago abierto listo para imprimir o guardar.');
+                    if (missingCount > 0) {
+                        toast.warning('Comprobante abierto sin evidencia bancaria (archivo no disponible). Vuelve a subirla desde "Editar pago".');
+                    } else {
+                        toast.success('Comprobante de Pago abierto listo para imprimir o guardar.');
+                    }
                 } else {
                     setPreviewAsset({
                         url: blobUrl,
@@ -605,6 +619,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                 include_notes: packetOpts.include_notes,
                 download: mode === 'download',
             });
+            const missingCount = Number(res.headers?.['x-missing-attachments'] || 0);
             const blob = new Blob([res.data], { type: 'application/pdf' });
             const blobUrl = URL.createObjectURL(blob);
 
@@ -617,7 +632,11 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                 link.click();
                 document.body.removeChild(link);
                 setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-                toast.success('PDF para carpeta contable descargado.');
+                if (missingCount > 0) {
+                    toast.warning(`Expediente descargado con ${missingCount} respaldo(s) faltante(s) en almacenamiento. Vuelve a adjuntarlos para generar el PDF completo.`);
+                } else {
+                    toast.success('PDF para carpeta contable descargado.');
+                }
             } else {
                 // Open unified PDF in new tab or hidden iframe and trigger print cleanly
                 const printWin = window.open(blobUrl, '_blank');
@@ -625,7 +644,11 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                     printWin.addEventListener('load', () => {
                         try { printWin.focus(); printWin.print(); } catch { /* user prints from viewer */ }
                     });
-                    toast.success('Expediente PDF abierto listo para imprimir.');
+                    if (missingCount > 0) {
+                        toast.warning(`Expediente abierto con ${missingCount} respaldo(s) faltante(s). Vuelve a adjuntarlos para incluir todas las páginas.`);
+                    } else {
+                        toast.success('Expediente PDF abierto listo para imprimir.');
+                    }
                 } else {
                     // Fallback if popup blocked: open inside preview modal
                     setPreviewAsset({
@@ -1013,7 +1036,8 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
     // --- ASSET PREVIEW MODAL (SHARED) ---
     const renderPreviewModal = () => {
         if (!previewAsset) return null;
-        const isPdf = previewAsset.url.toLowerCase().endsWith('.pdf') || previewAsset.url.startsWith('blob:');
+        const cleanPath = previewAsset.url.split('?')[0].toLowerCase();
+        const isPdf = cleanPath.endsWith('.pdf') || previewAsset.url.startsWith('blob:');
         return (
             <div className="fixed inset-0 bg-black/80 z-[80] flex items-center justify-center p-4" onClick={() => setPreviewAsset(null)}>
                 <div className="bg-white dark:bg-gray-900 rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
@@ -1031,8 +1055,47 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                     <div className="flex-1 overflow-y-scroll custom-scrollbar p-6 bg-gray-100 dark:bg-gray-950">
                         {isPdf ? (
                             <iframe src={previewAsset.url} title={previewAsset.title} className="w-full h-[75vh] rounded-xl bg-white" />
+                        ) : previewLoadError ? (
+                            <div className="py-12 px-6 text-center bg-white dark:bg-gray-900 rounded-xl border border-amber-200 dark:border-amber-800/60 space-y-3">
+                                <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                                    <AlertTriangle size={24} />
+                                </div>
+                                <h5 className="font-bold text-gray-900 dark:text-white text-sm">
+                                    No se pudo visualizar el archivo adjunto
+                                </h5>
+                                <p className="text-xs text-gray-500 dark:text-gray-400 max-w-md mx-auto">
+                                    El archivo no se encontró en el servidor o el enlace temporal expiró. Si fue cargado antes de la migración a almacenamiento seguro, puedes volver a adjuntarlo usando el botón de carga.
+                                </p>
+                                <div className="flex items-center justify-center gap-3 pt-2">
+                                    <a
+                                        href={previewAsset.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-xs font-bold text-gray-700 dark:text-gray-200 inline-flex items-center gap-1.5"
+                                    >
+                                        <ExternalLink size={14} /> Abrir en nueva pestaña
+                                    </a>
+                                    {selectedInvoice && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setPreviewAsset(null);
+                                                detailInvoiceUploadRef.current?.click();
+                                            }}
+                                            className="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90"
+                                        >
+                                            <Upload size={14} /> Reemplazar respaldo de factura
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
                         ) : (
-                            <img src={previewAsset.url} alt={previewAsset.title} className="w-full h-auto rounded-xl shadow" />
+                            <img
+                                src={previewAsset.url}
+                                alt={previewAsset.title}
+                                onError={() => setPreviewLoadError(true)}
+                                className="w-full h-auto rounded-xl shadow"
+                            />
                         )}
                     </div>
                 </div>

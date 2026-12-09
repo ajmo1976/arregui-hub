@@ -99,6 +99,11 @@ export default function ReceivablesView({
     // PDF states
     const [pdfLoadingKey, setPdfLoadingKey] = useState<string | null>(null);
     const [previewAsset, setPreviewAsset] = useState<{ url: string; title: string } | null>(null);
+    const [previewLoadError, setPreviewLoadError] = useState(false);
+
+    useEffect(() => {
+        setPreviewLoadError(false);
+    }, [previewAsset?.url]);
 
     // Void modal
     const [showVoidModal, setShowVoidModal] = useState(false);
@@ -875,10 +880,15 @@ export default function ReceivablesView({
                                 </div>
                             </div>
                             <div className="flex-1 overflow-y-auto p-6 bg-gray-100 dark:bg-gray-950">
-                                {previewAsset.url.toLowerCase().endsWith('.pdf') || previewAsset.url.startsWith('blob:') ? (
+                                {previewAsset.url.split('?')[0].toLowerCase().endsWith('.pdf') || previewAsset.url.startsWith('blob:') ? (
                                     <iframe src={previewAsset.url} title={previewAsset.title} className="w-full h-[75vh] rounded-xl bg-white" />
+                                ) : previewLoadError ? (
+                                    <div className="py-12 px-6 text-center bg-white dark:bg-gray-900 rounded-xl border border-amber-200 dark:border-amber-800/60 space-y-2">
+                                        <p className="font-bold text-gray-900 dark:text-white text-sm">No se pudo visualizar el archivo adjunto</p>
+                                        <p className="text-xs text-gray-500 dark:text-gray-400">El archivo no se encontró en el servidor o el enlace temporal expiró.</p>
+                                    </div>
                                 ) : (
-                                    <img src={previewAsset.url} alt={previewAsset.title} className="w-full h-auto rounded-xl shadow" />
+                                    <img src={previewAsset.url} alt={previewAsset.title} onError={() => setPreviewLoadError(true)} className="w-full h-auto rounded-xl shadow" />
                                 )}
                             </div>
                         </div>
@@ -1668,10 +1678,15 @@ export default function ReceivablesView({
                             </div>
                         </div>
                         <div className="flex-1 overflow-y-auto p-6 bg-gray-100 dark:bg-gray-950">
-                            {previewAsset.url.toLowerCase().endsWith('.pdf') || previewAsset.url.startsWith('blob:') ? (
+                            {previewAsset.url.split('?')[0].toLowerCase().endsWith('.pdf') || previewAsset.url.startsWith('blob:') ? (
                                 <iframe src={previewAsset.url} title={previewAsset.title} className="w-full h-[75vh] rounded-xl bg-white" />
+                            ) : previewLoadError ? (
+                                <div className="py-12 px-6 text-center bg-white dark:bg-gray-900 rounded-xl border border-amber-200 dark:border-amber-800/60 space-y-2">
+                                    <p className="font-bold text-gray-900 dark:text-white text-sm">No se pudo visualizar el archivo adjunto</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">El archivo no se encontró en el servidor o el enlace temporal expiró.</p>
+                                </div>
                             ) : (
-                                <img src={previewAsset.url} alt={previewAsset.title} className="w-full h-auto rounded-xl shadow" />
+                                <img src={previewAsset.url} alt={previewAsset.title} onError={() => setPreviewLoadError(true)} className="w-full h-auto rounded-xl shadow" />
                             )}
                         </div>
                     </div>

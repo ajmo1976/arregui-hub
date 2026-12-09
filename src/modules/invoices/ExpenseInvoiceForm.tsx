@@ -134,7 +134,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
         return [{
             url: full,
             name: `Respaldo Factura #${editPurchase.invoice_number}`,
-            isPdf: full.toLowerCase().endsWith('.pdf'),
+            isPdf: full.split('?')[0].toLowerCase().endsWith('.pdf'),
             isRemote: true,
         }];
     });
@@ -196,7 +196,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
             setPreviewUrls([{
                 url: full,
                 name: selected.length > 1 ? `Factura (${selected.length} págs.)` : selected[0].name,
-                isPdf: full.toLowerCase().endsWith('.pdf'),
+                isPdf: full.split('?')[0].toLowerCase().endsWith('.pdf'),
                 isRemote: true,
             }]);
             toast.success('Respaldo de factura adjuntado.');

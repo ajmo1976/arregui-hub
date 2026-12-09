@@ -147,7 +147,7 @@ export default function InventoryPurchaseForm({ onClose, onSuccess, initialDocum
         return [{
             url: full,
             name: `Respaldo ${editPurchase.document_type || 'Factura'} #${editPurchase.invoice_number}`,
-            isPdf: full.toLowerCase().endsWith('.pdf'),
+            isPdf: full.split('?')[0].toLowerCase().endsWith('.pdf'),
             isRemote: true,
         }];
     });
@@ -228,7 +228,7 @@ export default function InventoryPurchaseForm({ onClose, onSuccess, initialDocum
             setPreviewUrls([{
                 url: fullUrl,
                 name: selectedFiles.length > 1 ? `Documento adjunto (${selectedFiles.length} págs.)` : selectedFiles[0].name,
-                isPdf: fullUrl.toLowerCase().endsWith('.pdf'),
+                isPdf: fullUrl.split('?')[0].toLowerCase().endsWith('.pdf'),
                 isRemote: true,
             }]);
             toast.success(
