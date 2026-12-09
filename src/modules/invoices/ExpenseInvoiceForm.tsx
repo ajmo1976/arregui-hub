@@ -49,6 +49,7 @@ interface ConceptLine {
     unit_price: number;
     discount: number;
     tax_percentage: number;
+    applies_islr: boolean;
 }
 
 export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }: Props) {
@@ -100,6 +101,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 unit_price: Number(it.unit_price || 0),
                 discount: Number(it.discount || 0),
                 tax_percentage: Number(it.tax_percentage ?? 16),
+                applies_islr: Boolean(it.applies_islr),
             }));
         }
         return [
@@ -110,6 +112,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 unit_price: 0,
                 discount: 0,
                 tax_percentage: 16,
+                applies_islr: false,
             }
         ];
     });
@@ -139,6 +142,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
     // Fiscal regime & automatic retention flags
     const [isSpecialTaxpayer, setIsSpecialTaxpayer] = useState<boolean>(true);
     const [autoIvaRetention, setAutoIvaRetention] = useState<boolean>(!isEditMode);
+    const [ivaRetOverridePct, setIvaRetOverridePct] = useState<number | null>(null);
     const [autoIslrRetention, setAutoIslrRetention] = useState<boolean>(!isEditMode);
 
     // Quick-create provider modal
@@ -228,10 +232,75 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
             const rate = Number(data.detected_exchange_rate || 0);
             const cur = data.currency === 'USD' ? 'USD' : 'VES';
 
+            const matchedProv = data.matched_provider_id
+                ? providers.find(p => String(p.id) === String(data.matched_provider_id))
+                : null;
+            const matchedIslrConcept = matchedProv?.islr_concept || null;
+            const extractedIslr = Number(data.extracted_islr_retention || 0);
+
             if (data.matched_provider_id) {
+                setIvaRetOverridePct(null);
                 setAutoIvaRetention(true);
-                setAutoIslrRetention(true);
             }
+
+            let scannedLines: ConceptLine[] = [];
+            if (data.items && data.items.length > 0) {
+                scannedLines = data.items.map((it: any) => ({
+                    id: Math.random().toString(36).slice(2, 10),
+                    description: it.raw_description || '',
+                    quantity: Number(it.quantity || 1),
+                    unit_price: Number(it.unit_cost || 0),
+                    discount: 0,
+                    tax_percentage: Number(it.tax_percentage ?? (it.is_exempt ? 0 : 16)),
+                    applies_islr: false,
+                }));
+
+                if (extractedIslr > 0 && matchedIslrConcept) {
+                    const pct = Number(matchedIslrConcept.retention_percentage || 0);
+                    const sustBs = Number(matchedIslrConcept.sustraendo || 0);
+                    const effRate = rate > 0 ? rate : bcvRateSystem;
+                    const sustInDocCur = cur === 'VES'
+                        ? sustBs
+                        : (effRate > 0 ? sustBs / effRate : 0);
+                    const calcIslrForBase = (base: number) =>
+                        base > 0 ? Number(Math.max(0, (base * (pct / 100)) - sustInDocCur).toFixed(2)) : 0;
+                    const tol = Math.max(1.0, extractedIslr * 0.01);
+
+                    // 1. Check if a single item's base matches the extracted ISLR retention (e.g. Cestaticket commission)
+                    const singleMatchIdx = scannedLines.findIndex(l => {
+                        const base = Math.max(0, l.quantity * l.unit_price - l.discount);
+                        return Math.abs(calcIslrForBase(base) - extractedIslr) <= tol;
+                    });
+                    if (singleMatchIdx >= 0) {
+                        scannedLines[singleMatchIdx].applies_islr = true;
+                        setAutoIslrRetention(true);
+                    } else {
+                        // 2. Check if only taxable (IVA > 0) items match
+                        const taxableBase = scannedLines
+                            .filter(l => l.tax_percentage > 0)
+                            .reduce((acc, l) => acc + Math.max(0, l.quantity * l.unit_price - l.discount), 0);
+                        const totalBase = scannedLines
+                            .reduce((acc, l) => acc + Math.max(0, l.quantity * l.unit_price - l.discount), 0);
+                        if (taxableBase > 0 && Math.abs(calcIslrForBase(taxableBase) - extractedIslr) <= tol) {
+                            scannedLines = scannedLines.map(l => ({ ...l, applies_islr: l.tax_percentage > 0 }));
+                            setAutoIslrRetention(true);
+                        } else if (totalBase > 0 && Math.abs(calcIslrForBase(totalBase) - extractedIslr) <= tol) {
+                            scannedLines = scannedLines.map(l => ({ ...l, applies_islr: true }));
+                            setAutoIslrRetention(true);
+                        } else {
+                            // Keep AI-extracted ISLR untouched for manual review
+                            setAutoIslrRetention(false);
+                        }
+                    }
+                } else if (extractedIslr > 0) {
+                    setAutoIslrRetention(false);
+                } else if (data.matched_provider_id) {
+                    setAutoIslrRetention(true);
+                }
+            } else if (data.matched_provider_id) {
+                setAutoIslrRetention(extractedIslr <= 0);
+            }
+
             setFormData(prev => ({
                 ...prev,
                 invoice_date: data.invoice_date || prev.invoice_date,
@@ -241,10 +310,10 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 expense_category: data.suggested_expense_category || prev.expense_category,
                 currency: cur,
                 exchange_rate: rate,
-                islr_retention: Number(data.extracted_islr_retention || 0),
+                islr_retention: extractedIslr,
                 iva_retention: Number(data.extracted_iva_retention || 0),
                 invoice_image_url: data.invoice_image_url || prev.invoice_image_url,
-                mark_as_paid: Boolean(data.is_cash_payment),
+                mark_as_paid: false,
                 payment_method: data.suggested_payment_method || prev.payment_method,
             }));
 
@@ -257,18 +326,9 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 warnings: data.warnings || [],
             });
 
-            if (data.items && data.items.length > 0) {
-                setLines(
-                    data.items.map((it: any) => ({
-                        id: Math.random().toString(36).slice(2, 10),
-                        description: it.raw_description || '',
-                        quantity: Number(it.quantity || 1),
-                        unit_price: Number(it.unit_cost || 0),
-                        discount: 0,
-                        tax_percentage: Number(it.tax_percentage ?? (it.is_exempt ? 0 : 16)),
-                    }))
-                );
-                toast.success(`Factura de gasto escaneada (${data.items.length} concepto${data.items.length === 1 ? '' : 's'}).`);
+            if (scannedLines.length > 0) {
+                setLines(scannedLines);
+                toast.success(`Factura de gasto escaneada (${scannedLines.length} concepto${scannedLines.length === 1 ? '' : 's'}).`);
             } else {
                 toast.warning('Factura leída, pero sin conceptos detectados. Agrégalos manualmente.');
             }
@@ -290,6 +350,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 unit_price: 0,
                 discount: 0,
                 tax_percentage: 16,
+                applies_islr: false,
             }
         ]);
     };
@@ -318,8 +379,13 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
         .filter(l => (l.tax_percentage || 0) > 0)
         .reduce((acc, l) => acc + lineBase(l) * ((l.tax_percentage || 0) / 100), 0);
 
+    const subtotalIslrBaseOrig = lines
+        .filter(l => l.applies_islr)
+        .reduce((acc, l) => acc + lineBase(l), 0);
+
     const selectedProviderObj = providers.find(p => String(p.id) === String(formData.provider_id));
     const providerIvaPct = Number(selectedProviderObj?.iva_retention_percentage || 0);
+    const effectiveIvaRetPct = ivaRetOverridePct !== null ? ivaRetOverridePct : providerIvaPct;
     const providerIslrConcept = selectedProviderObj?.islr_concept || null;
 
     // Automatically recalculate IVA retention (only if company is Contribuyente Especial)
@@ -335,10 +401,10 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
             return;
         }
         if (!autoIvaRetention) return;
-        const nextIvaRet = providerIvaPct > 0 && taxAmountOrig > 0
-            ? Number((taxAmountOrig * (providerIvaPct / 100)).toFixed(2))
+        const nextIvaRet = effectiveIvaRetPct > 0 && taxAmountOrig > 0
+            ? Number((taxAmountOrig * (effectiveIvaRetPct / 100)).toFixed(2))
             : 0;
-        const nextPct = nextIvaRet > 0 ? providerIvaPct : 0;
+        const nextPct = nextIvaRet > 0 ? effectiveIvaRetPct : 0;
         setFormData(prev => {
             if (prev.iva_retention === nextIvaRet && prev.iva_retention_percentage === nextPct) {
                 return prev;
@@ -349,12 +415,12 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                 iva_retention_percentage: nextPct,
             };
         });
-    }, [isSpecialTaxpayer, isEditMode, autoIvaRetention, providerIvaPct, taxAmountOrig, formData.provider_id]);
+    }, [isSpecialTaxpayer, isEditMode, autoIvaRetention, effectiveIvaRetPct, taxAmountOrig, formData.provider_id]);
 
-    // Automatically recalculate ISLR retention (Decreto 1.808 — applies to all companies when provider has ISLR concept)
+    // Automatically recalculate ISLR retention (Decreto 1.808 — applies only to lines toggled with applies_islr)
     useEffect(() => {
         if (!autoIslrRetention) return;
-        const baseForIslr = subtotalTaxableOrig + subtotalExemptOrig;
+        const baseForIslr = subtotalIslrBaseOrig;
         let nextIslr = 0;
         if (providerIslrConcept && baseForIslr > 0) {
             const pct = Number(providerIslrConcept.retention_percentage || 0);
@@ -366,13 +432,25 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
             nextIslr = Number(Math.max(0, (baseForIslr * (pct / 100)) - sustInDocCur).toFixed(2));
         }
         setFormData(prev => (prev.islr_retention === nextIslr ? prev : { ...prev, islr_retention: nextIslr }));
-    }, [autoIslrRetention, providerIslrConcept, subtotalTaxableOrig, subtotalExemptOrig, formData.currency, formData.exchange_rate, bcvRateSystem, formData.provider_id]);
+    }, [autoIslrRetention, providerIslrConcept, subtotalIslrBaseOrig, formData.currency, formData.exchange_rate, bcvRateSystem, formData.provider_id]);
 
     const grossTotalOrig = subtotalExemptOrig + subtotalTaxableOrig + taxAmountOrig;
     const netToPayOrig = Math.max(
         0,
         grossTotalOrig - (formData.islr_retention || 0) - (formData.iva_retention || 0)
     );
+    const displayIvaPct = Number(
+        formData.iva_retention_percentage > 0
+            ? formData.iva_retention_percentage
+            : (formData.iva_retention > 0 && taxAmountOrig > 0
+                ? Number(((formData.iva_retention / taxAmountOrig) * 100).toFixed(2))
+                : 0)
+    );
+    const displayIslrPct = providerIslrConcept
+        ? Number(providerIslrConcept.retention_percentage || 0)
+        : (formData.islr_retention > 0 && subtotalIslrBaseOrig > 0
+            ? Number(((formData.islr_retention / subtotalIslrBaseOrig) * 100).toFixed(2))
+            : 0);
 
     const refRate = formData.exchange_rate > 0 ? formData.exchange_rate : 0;
     const refUsdEquiv = formData.currency === 'VES' && refRate > 0 ? netToPayOrig / refRate : 0;
@@ -460,6 +538,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                             unit_price: Number(l.unit_price || 0),
                             discount: Number(l.discount || 0),
                             tax_percentage: Number(l.tax_percentage || 0),
+                            applies_islr: Boolean(l.applies_islr && providerIslrConcept),
                             total: Number(totalOrig.toFixed(2)),
                         };
                     }),
@@ -669,12 +748,26 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
                                 <div className="lg:col-span-2">
-                                    <label className={labelClass}><Truck size={13} /> Proveedor / Emisor *</label>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                        <label className="text-[11px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-tight flex items-center gap-1.5">
+                                            <Truck size={13} /> Proveedor / Emisor *
+                                        </label>
+                                        {selectedProviderObj && isSpecialTaxpayer && (
+                                            <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black tracking-tight ${
+                                                providerIvaPct > 0
+                                                    ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+                                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                                            }`}>
+                                                Retención IVA habitual: {providerIvaPct}%
+                                            </span>
+                                        )}
+                                    </div>
                                     <select
                                         required
                                         className={inputClass}
                                         value={formData.provider_id}
                                         onChange={e => {
+                                            setIvaRetOverridePct(null);
                                             setAutoIvaRetention(true);
                                             setAutoIslrRetention(true);
                                             setFormData({ ...formData, provider_id: e.target.value });
@@ -759,13 +852,14 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                 Conceptos Facturados ({formData.currency === 'VES' ? 'en Bolívares Bs.' : 'en USD $'})
                             </h4>
                             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-x-auto">
-                                <table className="w-full text-left min-w-[760px]">
+                                <table className="w-full text-left min-w-[880px]">
                                     <thead className="bg-gray-50 dark:bg-gray-800 text-[10px] font-bold text-gray-500 uppercase">
                                         <tr>
-                                            <th className="px-4 py-3 w-[44%]">Descripción / Concepto</th>
+                                            <th className="px-4 py-3 w-[36%]">Descripción / Concepto</th>
                                             <th className="px-3 py-3 w-20 text-center">Cant.</th>
                                             <th className="px-3 py-3 w-32 text-right">Monto Unit.</th>
                                             <th className="px-3 py-3 w-28 text-center">Condición IVA</th>
+                                            <th className="px-3 py-3 w-40 text-center">Retención ISLR (por concepto)</th>
                                             <th className="px-4 py-3 w-32 text-right">Total Línea</th>
                                             <th className="px-2 py-3 w-10"></th>
                                         </tr>
@@ -808,12 +902,42 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                                         <button
                                                             type="button"
                                                             onClick={() => updateLine(line.id, 'tax_percentage', isExempt ? 16 : 0)}
-                                                            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${isExempt
+                                                            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${isExempt
                                                                 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                                                                 : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
                                                                 }`}
                                                         >
                                                             {isExempt ? 'Exento (0%)' : `IVA ${line.tax_percentage}%`}
+                                                        </button>
+                                                    </td>
+                                                    <td className="px-3 py-2.5 text-center">
+                                                        <button
+                                                            type="button"
+                                                            disabled={!providerIslrConcept}
+                                                            onClick={() => {
+                                                                setAutoIslrRetention(true);
+                                                                updateLine(line.id, 'applies_islr', !line.applies_islr);
+                                                            }}
+                                                            title={
+                                                                !providerIslrConcept
+                                                                    ? 'Este proveedor no tiene un concepto de retención ISLR configurado en su ficha'
+                                                                    : line.applies_islr
+                                                                        ? `Retención ISLR activa (${Number(providerIslrConcept.retention_percentage).toFixed(2)}% · [${providerIslrConcept.code}]). Clic para quitar de este rubro.`
+                                                                        : `Clic para aplicar Retención ISLR (${Number(providerIslrConcept.retention_percentage).toFixed(2)}% · [${providerIslrConcept.code}]) a este rubro.`
+                                                            }
+                                                            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
+                                                                !providerIslrConcept
+                                                                    ? 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500 cursor-not-allowed'
+                                                                    : line.applies_islr
+                                                                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 ring-1 ring-purple-300/70 dark:ring-purple-700/60'
+                                                                        : 'bg-gray-100 text-gray-500 hover:bg-purple-50 hover:text-purple-600 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-purple-900/20 dark:hover:text-purple-300'
+                                                            }`}
+                                                        >
+                                                            {!providerIslrConcept
+                                                                ? 'No aplica'
+                                                                : line.applies_islr
+                                                                    ? `ISLR ${Number(providerIslrConcept.retention_percentage)}%`
+                                                                    : 'Sin ISLR'}
                                                         </button>
                                                     </td>
                                                     <td className="px-4 py-2.5 text-right text-xs font-bold text-gray-900 dark:text-white whitespace-nowrap">
@@ -852,98 +976,41 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                     <h4 className="text-xs font-black text-gray-800 dark:text-white uppercase tracking-wider">
                                         Retenciones y Observaciones ({formData.currency})
                                     </h4>
-                                    {(() => {
-                                        const selProv = providers.find(p => String(p.id) === String(formData.provider_id));
-                                        const concept = selProv?.islr_concept;
-                                        const ivaPct = Number(selProv?.iva_retention_percentage || 0);
-                                        const applyProviderRetentions = () => {
-                                            const baseForIslr = subtotalTaxableOrig + subtotalExemptOrig;
-                                            let calcIslr = formData.islr_retention;
-                                            if (concept) {
-                                                const pct = Number(concept.retention_percentage || 0);
-                                                const sustBs = Number(concept.sustraendo || 0);
-                                                const effRate = formData.exchange_rate > 0 ? formData.exchange_rate : bcvRateSystem;
-                                                const sust = formData.currency === 'VES' ? sustBs : (effRate > 0 ? sustBs / effRate : 0);
-                                                calcIslr = Number(Math.max(0, (baseForIslr * (pct / 100)) - sust).toFixed(2));
-                                                setAutoIslrRetention(true);
-                                            }
-                                            let calcIvaRet = isSpecialTaxpayer ? formData.iva_retention : 0;
-                                            if (isSpecialTaxpayer && ivaPct > 0) {
-                                                calcIvaRet = Number((taxAmountOrig * (ivaPct / 100)).toFixed(2));
-                                                setAutoIvaRetention(true);
-                                            }
-                                            setFormData(prev => ({
-                                                ...prev,
-                                                islr_retention: calcIslr,
-                                                iva_retention: calcIvaRet,
-                                                iva_retention_percentage: isSpecialTaxpayer && ivaPct > 0 ? ivaPct : (isSpecialTaxpayer ? prev.iva_retention_percentage : 0),
-                                            }));
-                                            toast.success('Retenciones recalculadas según clasificación fiscal del proveedor.');
-                                        };
-                                        return (
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                {isSpecialTaxpayer && ivaPct > 0 && (
-                                                    <label className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 dark:text-purple-300 cursor-pointer select-none">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="rounded text-purple-600 focus:ring-purple-500"
-                                                            checked={autoIvaRetention}
-                                                            onChange={e => setAutoIvaRetention(e.target.checked)}
-                                                        />
-                                                        Auto IVA ({ivaPct}%)
-                                                    </label>
-                                                )}
-                                                {concept && (
-                                                    <label className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 cursor-pointer select-none">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="rounded text-indigo-600 focus:ring-indigo-500"
-                                                            checked={autoIslrRetention}
-                                                            onChange={e => setAutoIslrRetention(e.target.checked)}
-                                                        />
-                                                        Auto ISLR ({Number(concept.retention_percentage).toFixed(0)}%)
-                                                    </label>
-                                                )}
-                                                {(concept || (isSpecialTaxpayer && ivaPct > 0)) && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={applyProviderRetentions}
-                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[10px] font-black transition-colors"
-                                                        title="Recalcular automáticamente IVA / ISLR retenido usando la configuración del proveedor"
-                                                    >
-                                                        <Sparkles size={11} />
-                                                        Recalcular
-                                                    </button>
-                                                )}
-                                                {isSpecialTaxpayer && taxAmountOrig > 0 && (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setAutoIvaRetention(false);
-                                                                setFormData(prev => ({ ...prev, iva_retention: Number((taxAmountOrig * 0.75).toFixed(2)), iva_retention_percentage: 75 }));
-                                                            }}
-                                                            className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-[10px] font-bold transition-colors"
-                                                            title="Aplicar 75% de Retención sobre el IVA"
-                                                        >
-                                                            IVA 75%
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setAutoIvaRetention(false);
-                                                                setFormData(prev => ({ ...prev, iva_retention: Number(taxAmountOrig.toFixed(2)), iva_retention_percentage: 100 }));
-                                                            }}
-                                                            className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-[10px] font-bold transition-colors"
-                                                            title="Aplicar 100% de Retención sobre el IVA"
-                                                        >
-                                                            IVA 100%
-                                                        </button>
-                                                    </>
-                                                )}
-                                            </div>
-                                        );
-                                    })()}
+                                    {isSpecialTaxpayer && taxAmountOrig > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-tight">Ajuste rápido IVA:</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIvaRetOverridePct(75);
+                                                    setAutoIvaRetention(true);
+                                                }}
+                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                                                    displayIvaPct === 75 && formData.iva_retention > 0
+                                                        ? 'bg-blue-600 text-white shadow-sm'
+                                                        : 'bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                                                }`}
+                                                title="Aplicar 75% de Retención sobre el IVA"
+                                            >
+                                                IVA 75%
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIvaRetOverridePct(100);
+                                                    setAutoIvaRetention(true);
+                                                }}
+                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                                                    displayIvaPct === 100 && formData.iva_retention > 0
+                                                        ? 'bg-blue-600 text-white shadow-sm'
+                                                        : 'bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                                                }`}
+                                                title="Aplicar 100% de Retención sobre el IVA"
+                                            >
+                                                IVA 100%
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                                 {!isSpecialTaxpayer && (
                                     <div className="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[11px] text-gray-700 dark:text-gray-300 flex items-center gap-2">
@@ -973,7 +1040,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 {isSpecialTaxpayer && ivaPct > 0 && (
                                                     <span className="font-bold">
-                                                        Ret. IVA Proveedor: {ivaPct}% {autoIvaRetention ? '· Automática activa' : '· Ajuste manual'}
+                                                        Ret. IVA Proveedor: {ivaPct}%{ivaRetOverridePct !== null && ivaRetOverridePct !== ivaPct ? ` · Ajustada a ${ivaRetOverridePct}%` : (!autoIvaRetention ? ' · Ajuste manual' : '')}
                                                     </span>
                                                 )}
                                                 {concept && (
@@ -983,6 +1050,13 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                                     </span>
                                                 )}
                                             </div>
+                                            {concept && (
+                                                <div className="text-[10px] text-indigo-700 dark:text-indigo-300">
+                                                    {subtotalIslrBaseOrig > 0
+                                                        ? `Base sujeta a ISLR (${lines.filter(l => l.applies_islr).length} rubro${lines.filter(l => l.applies_islr).length === 1 ? '' : 's'}): ${fmtOrig(subtotalIslrBaseOrig)}`
+                                                        : 'Marca el botón "Sin ISLR" en el/los concepto(s) de la tabla que lleven retención para aplicarla automáticamente.'}
+                                                </div>
+                                            )}
                                             {isSpecialTaxpayer && formData.iva_retention > 0 && (
                                                 <div className="text-[10px] text-purple-700 dark:text-purple-300">
                                                     {editPurchase?.iva_retention_number
@@ -997,9 +1071,9 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                     <div>
                                         <label className={labelClass}>
                                             Retención ISLR (-)
-                                            {autoIslrRetention && providerIslrConcept && (
+                                            {autoIslrRetention && providerIslrConcept && subtotalIslrBaseOrig > 0 && (
                                                 <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[9px] font-black">
-                                                    AUTO {Number(providerIslrConcept.retention_percentage).toFixed(0)}%
+                                                    {Number(providerIslrConcept.retention_percentage)}% POR CONCEPTO
                                                 </span>
                                             )}
                                         </label>
@@ -1017,9 +1091,9 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                     <div>
                                         <label className={labelClass}>
                                             Retención IVA (-)
-                                            {isSpecialTaxpayer && autoIvaRetention && providerIvaPct > 0 && (
+                                            {isSpecialTaxpayer && displayIvaPct > 0 && formData.iva_retention > 0 && (
                                                 <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[9px] font-black">
-                                                    AUTO {providerIvaPct}%
+                                                    {displayIvaPct}%
                                                 </span>
                                             )}
                                             {!isSpecialTaxpayer && (
@@ -1035,6 +1109,7 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                             className={inputClass + (!isSpecialTaxpayer ? ' opacity-50 cursor-not-allowed' : '')}
                                             value={formData.iva_retention}
                                             onChange={e => {
+                                                setIvaRetOverridePct(null);
                                                 setAutoIvaRetention(false);
                                                 const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
                                                 setFormData({
@@ -1126,12 +1201,32 @@ export default function ExpenseInvoiceForm({ onClose, onSuccess, editPurchase }:
                                         <span>IVA:</span>
                                         <span className="font-semibold">{fmtOrig(taxAmountOrig)}</span>
                                     </div>
-                                    {(formData.islr_retention > 0 || formData.iva_retention > 0) && (
+                                    {formData.iva_retention > 0 && (
                                         <div className="flex justify-between text-red-600 dark:text-red-400">
-                                            <span>Retenciones (ISLR + IVA):</span>
-                                            <span className="font-bold">- {fmtOrig((formData.islr_retention || 0) + (formData.iva_retention || 0))}</span>
+                                            <span>
+                                                Retención IVA{displayIvaPct > 0 ? ` (${displayIvaPct}%)` : ''}:
+                                            </span>
+                                            <span className="font-bold">-{fmtOrig(formData.iva_retention)}</span>
                                         </div>
                                     )}
+                                    {formData.islr_retention > 0 && (
+                                        <div className="flex justify-between text-red-600 dark:text-red-400">
+                                            <span>
+                                                Retención ISLR
+                                                {displayIslrPct > 0
+                                                    ? subtotalIslrBaseOrig > 0
+                                                        ? ` (${displayIslrPct}% sobre ${fmtOrig(subtotalIslrBaseOrig)})`
+                                                        : ` (${displayIslrPct}%)`
+                                                    : ''}
+                                                :
+                                            </span>
+                                            <span className="font-bold">-{fmtOrig(formData.islr_retention)}</span>
+                                        </div>
+                                    )}
+                                    <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-gray-200 dark:border-gray-700 text-sm">
+                                        <span className="font-black text-gray-900 dark:text-white">Neto a Pagar:</span>
+                                        <span className="font-black text-indigo-600 dark:text-indigo-400">{fmtOrig(netToPayOrig)}</span>
+                                    </div>
                                     {formData.currency === 'USD' && refRate > 0 && (
                                         <div className="mt-2 pt-2 border-t border-blue-100 dark:border-blue-900/40 bg-blue-50/60 dark:bg-blue-950/20 -mx-2 px-2.5 py-2 rounded-lg space-y-1 text-[11px] text-blue-900 dark:text-blue-200">
                                             <div className="font-black text-blue-800 dark:text-blue-300 uppercase text-[10px]">

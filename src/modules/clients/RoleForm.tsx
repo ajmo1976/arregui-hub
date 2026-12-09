@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
     X, Shield, Save, Loader2,
     LayoutDashboard, Package, Receipt, Truck, Users,
-    Settings, ScrollText, Calendar, Utensils, Building2, Wallet
+    Settings, ScrollText, Calendar, Utensils, Building2, Wallet, BookOpen
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { inventoryApi } from '../../services/api';
@@ -19,6 +19,7 @@ const AVAILABLE_MODULES = [
     { id: 'inventory', label: 'Inventario', icon: Package },
     { id: 'invoices', label: 'Cuentas por Pagar', icon: Receipt },
     { id: 'receivables', label: 'Cuentas por Cobrar', icon: Wallet },
+    { id: 'fiscal_books', label: 'Libros Fiscales', icon: BookOpen },
     { id: 'customers', label: 'Clientes', icon: Building2 },
     { id: 'suppliers', label: 'Proveedores', icon: Truck },
     { id: 'clients', label: 'Usuarios', icon: Users },

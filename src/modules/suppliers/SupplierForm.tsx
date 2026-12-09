@@ -393,7 +393,7 @@ export default function SupplierForm({ supplier, onClose, onSuccess }: SupplierF
                                     </div>
                                     <div className="space-y-1.5">
                                         <label className="text-xs font-bold text-gray-600 dark:text-gray-400 ml-1">
-                                            % Retención IVA
+                                            Porcentaje Retención IVA habitual
                                         </label>
                                         <select
                                             className="w-full px-3.5 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all dark:text-white text-xs font-semibold"

@@ -17,7 +17,8 @@ import {
     Moon,
     LogOut,
     Building2,
-    Wallet
+    Wallet,
+    BookOpen
 } from 'lucide-react';
 import { Toaster } from 'sonner';
 
@@ -30,6 +31,7 @@ import SupplierView from './modules/suppliers/SupplierView';
 import ClientView from './modules/clients/ClientView';
 import CustomerView from './modules/customers/CustomerView';
 import ReceivablesView from './modules/receivables/ReceivablesView';
+import FiscalBooksView from './modules/fiscal/FiscalBooksView';
 import ServicesView from './modules/services/ServicesView';
 import ServicesCalendar from './modules/services/ServicesCalendar';
 import SystemSettings from './modules/system/SystemSettings';
@@ -89,7 +91,7 @@ const DashboardGrid = ({ modules, onNavigate, user }: { modules: any[], onNaviga
     );
 };
 
-type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'receivables' | 'customers' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
+type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'receivables' | 'fiscal_books' | 'customers' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
 
 export default function App() {
     const { user, isAuthenticated, logout } = useAuthStore();
@@ -99,6 +101,7 @@ export default function App() {
     const [showLanding, setShowLanding] = useState(true);
     const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
     const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
+    const [selectedPurchaseId, setSelectedPurchaseId] = useState<number | null>(null);
     const activeModuleRef = useRef<ModuleId>(activeModule);
 
     useEffect(() => {
@@ -112,6 +115,7 @@ export default function App() {
         if (targetModule === 'menu') {
             setSelectedEventId(null);
             setSelectedInvoiceId(null);
+            setSelectedPurchaseId(null);
             setActiveModule('menu');
             window.history.replaceState({ module: 'menu' }, '', window.location.pathname);
         } else {
@@ -184,6 +188,7 @@ export default function App() {
         { id: 'inventory', label: 'Inventario', icon: Package, color: 'bg-[#fbc02d]' },
         { id: 'invoices', label: 'Cuentas por Pagar', icon: Receipt, color: 'bg-[#5c6bc0]' },
         { id: 'receivables', label: 'Cuentas por Cobrar', icon: Wallet, color: 'bg-[#00897b]' },
+        { id: 'fiscal_books', label: 'Libros Fiscales', icon: BookOpen, color: 'bg-[#3949ab]' },
         { id: 'customers', label: 'Clientes', icon: Building2, color: 'bg-[#00acc1]' },
         { id: 'logs', label: 'Registros', icon: ClipboardList, color: 'bg-[#7986cb]' },
         { id: 'clients', label: 'Usuarios', icon: Users, color: 'bg-[#26a69a]' },
@@ -193,7 +198,12 @@ export default function App() {
 
     const allowedModules = user?.is_superuser
         ? allModules
-        : allModules.filter(m => (user?.allowed_modules || []).includes(m.id));
+        : allModules.filter(m => {
+            const allowed = user?.allowed_modules || [];
+            if (allowed.includes(m.id)) return true;
+            if (m.id === 'fiscal_books' && (allowed.includes('invoices') || allowed.includes('receivables'))) return true;
+            return false;
+        });
 
     const renderModule = () => {
         switch (activeModule) {
@@ -217,7 +227,12 @@ export default function App() {
                 />
             );
             case 'inventory': return <InventoryView />;
-            case 'invoices': return <InvoicesView />;
+            case 'invoices': return (
+                <InvoicesView
+                    initialSelectedPurchaseId={selectedPurchaseId}
+                    onClearRoute={() => setSelectedPurchaseId(null)}
+                />
+            );
             case 'receivables': return (
                 <ReceivablesView
                     initialSelectedInvoiceId={selectedInvoiceId}
@@ -225,6 +240,18 @@ export default function App() {
                     onNavigateToService={(eventId) => {
                         setSelectedEventId(eventId);
                         navigateToModule('catering');
+                    }}
+                />
+            );
+            case 'fiscal_books': return (
+                <FiscalBooksView
+                    onOpenSalesInvoice={(invoiceId) => {
+                        setSelectedInvoiceId(invoiceId);
+                        navigateToModule('receivables');
+                    }}
+                    onOpenPurchaseInvoice={(purchaseId) => {
+                        setSelectedPurchaseId(purchaseId);
+                        navigateToModule('invoices');
                     }}
                 />
             );

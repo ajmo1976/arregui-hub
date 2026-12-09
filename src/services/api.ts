@@ -354,4 +354,35 @@ export const inventoryApi = {
         }),
 };
 
+export const fiscalBooksApi = {
+    getSalesBook: (start_date: string, end_date: string) =>
+        api.get('/fiscal-books/sales', { params: { start_date, end_date } }),
+    downloadSalesBookPdf: (start_date: string, end_date: string) =>
+        downloadFile(
+            '/fiscal-books/sales/pdf',
+            { start_date, end_date },
+            `Libro_Ventas_SENIAT_${start_date.replace(/-/g, '')}_${end_date.replace(/-/g, '')}.pdf`
+        ),
+    downloadSalesBookXlsx: (start_date: string, end_date: string) =>
+        downloadFile(
+            '/fiscal-books/sales/xlsx',
+            { start_date, end_date },
+            `Libro_Ventas_SENIAT_${start_date.replace(/-/g, '')}_${end_date.replace(/-/g, '')}.xlsx`
+        ),
+    getPurchasesBook: (start_date: string, end_date: string) =>
+        api.get('/fiscal-books/purchases', { params: { start_date, end_date } }),
+    downloadPurchasesBookPdf: (start_date: string, end_date: string) =>
+        downloadFile(
+            '/fiscal-books/purchases/pdf',
+            { start_date, end_date },
+            `Libro_Compras_SENIAT_${start_date.replace(/-/g, '')}_${end_date.replace(/-/g, '')}.pdf`
+        ),
+    downloadPurchasesBookXlsx: (start_date: string, end_date: string) =>
+        downloadFile(
+            '/fiscal-books/purchases/xlsx',
+            { start_date, end_date },
+            `Libro_Compras_SENIAT_${start_date.replace(/-/g, '')}_${end_date.replace(/-/g, '')}.xlsx`
+        ),
+};
+
 export default api;

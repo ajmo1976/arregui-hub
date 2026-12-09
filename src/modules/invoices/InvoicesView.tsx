@@ -55,7 +55,12 @@ interface ConsolidateItemRow {
     product_is_tax_exempt: boolean;
 }
 
-export default function InvoicesView() {
+interface InvoicesViewProps {
+    initialSelectedPurchaseId?: number | null;
+    onClearRoute?: () => void;
+}
+
+export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }: InvoicesViewProps = {}) {
     const { canShowPrices } = useCurrency();
 
     // Format exact invoice/note amount in its own native currency (USD or VES) without forced conversion
@@ -217,6 +222,13 @@ export default function InvoicesView() {
         };
         init();
     }, []);
+
+    useEffect(() => {
+        if (initialSelectedPurchaseId) {
+            openInvoiceDetail(initialSelectedPurchaseId);
+            onClearRoute?.();
+        }
+    }, [initialSelectedPurchaseId, onClearRoute]);
 
     const handleApplyFilters = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
@@ -2015,6 +2027,7 @@ export default function InvoicesView() {
                                                 <th className="px-6 py-3 text-right">Cant.</th>
                                                 {canShowPrices && <th className="px-6 py-3 text-right">Monto Unit.</th>}
                                                 {canShowPrices && <th className="px-6 py-3 text-right">IVA</th>}
+                                                {canShowPrices && <th className="px-6 py-3 text-center">Ret. ISLR</th>}
                                                 {canShowPrices && <th className="px-6 py-3 text-right">Total Línea</th>}
                                             </tr>
                                         </thead>
@@ -2029,6 +2042,21 @@ export default function InvoicesView() {
                                                             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${Number(it.tax_percentage || 0) === 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
                                                                 {Number(it.tax_percentage || 0) === 0 ? 'Exento (0%)' : `${it.tax_percentage}%`}
                                                             </span>
+                                                        </td>
+                                                    )}
+                                                    {canShowPrices && (
+                                                        <td className="px-6 py-3.5 text-center">
+                                                            {it.applies_islr ? (
+                                                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 whitespace-nowrap">
+                                                                    {selectedInvoice.provider?.islr_concept
+                                                                        ? `ISLR ${Number(selectedInvoice.provider.islr_concept.retention_percentage)}%`
+                                                                        : 'Aplica ISLR'}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-xs text-gray-400">
+                                                                    {it.applies_islr === false ? 'Sin ISLR' : '---'}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     )}
                                                     {canShowPrices && <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{fmtOrigDetail(it.total)}</td>}
