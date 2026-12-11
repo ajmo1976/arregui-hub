@@ -32,16 +32,14 @@ import {
 } from 'lucide-react';
 import { inventoryApi, BACKEND_URL } from '../../services/api';
 import { toast } from 'sonner';
+import { useCurrency } from '../../contexts/CurrencyContext';
 import SalesInvoiceForm from './SalesInvoiceForm';
 import CollectionModal from './CollectionModal';
 import BatchCollectionModal from './BatchCollectionModal';
 import ReceiptBatchDetailModal from './ReceiptBatchDetailModal';
 
-const fmtUsd = (v: number) =>
-    `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtBs = (v: number) =>
     `Bs. ${Number(v || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDoc = (v: number, cur?: string) => (cur === 'VES' ? fmtBs(v) : fmtUsd(v));
 
 const resolveAssetUrl = (url?: string | null) => {
     if (!url) return '';
@@ -67,6 +65,7 @@ export default function ReceivablesView({
     onClearRoute,
     onNavigateToService,
 }: ReceivablesViewProps = {}) {
+    const { currency, exchangeRate, canShowPrices, formatDocAmount, formatCurrencyValue } = useCurrency();
     const [loading, setLoading] = useState(true);
     const [dashboard, setDashboard] = useState<any>(null);
     const [invoices, setInvoices] = useState<any[]>([]);
@@ -369,11 +368,28 @@ export default function ReceivablesView({
         );
     }
 
+    const latestRate = Number(dashboard?.latest_bcv_rate || exchangeRate || 0);
+    const fmtView = (amount: number, docCurrency?: string | null, docRate?: number | null) =>
+        formatDocAmount(amount, docCurrency, Number(docRate || 0) > 0 ? Number(docRate) : latestRate);
+    const fmtPair = (usdVal: number, vesVal: number) => ({
+        primary: currency === 'VES' ? formatCurrencyValue(vesVal, 'VES') : formatCurrencyValue(usdVal, 'USD'),
+        secondary: currency === 'VES' ? formatCurrencyValue(usdVal, 'USD') : formatCurrencyValue(vesVal, 'VES'),
+    });
+
     // --- DETAIL VIEW OF SELECTED SALES INVOICE ---
     if (selectedInvoice) {
         const inv = selectedInvoice;
         const cur = inv.currency || 'USD';
+        const invRate = Number(inv.exchange_rate || 0) || latestRate;
+        const isConverted = cur !== currency && invRate > 0;
         const isOpen = inv.status !== 'Anulada' && Number(inv.balance_due || 0) > 0.009;
+        const invTotalPrimary =
+            currency === 'VES'
+                ? formatCurrencyValue(Number(inv.total_amount_ves || 0) > 0 ? inv.total_amount_ves : (cur === 'VES' ? inv.total_amount : Number(inv.total_amount || 0) * invRate), 'VES')
+                : formatCurrencyValue(Number(inv.total_amount_usd || 0) > 0 ? inv.total_amount_usd : (cur === 'USD' ? inv.total_amount : invRate > 0 ? Number(inv.total_amount || 0) / invRate : 0), 'USD');
+        const invTotalSecondary = isConverted
+            ? `Orig: ${formatCurrencyValue(inv.total_amount, cur)}`
+            : `Ref: ${cur === 'USD' ? formatCurrencyValue(inv.total_amount_ves, 'VES') : formatCurrencyValue(inv.total_amount_usd, 'USD')}`;
 
         return (
             <div className="p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
@@ -397,6 +413,14 @@ export default function ReceivablesView({
                                 {inv.days_overdue > 0 && (
                                     <span className="px-2.5 py-1 rounded-full text-xs font-black bg-red-50 text-red-600 border border-red-200">
                                         {inv.days_overdue} días de mora
+                                    </span>
+                                )}
+                                {isConverted && (
+                                    <span
+                                        className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                                        title={`Los montos se muestran en ${currency === 'VES' ? 'Bs.' : 'USD'} de forma referencial usando tasa BCV ${invRate.toFixed(4)}`}
+                                    >
+                                        Ref. en {currency === 'VES' ? 'Bs.' : 'USD'} · Orig: {cur === 'VES' ? 'Bs.' : 'USD'}
                                     </span>
                                 )}
                             </div>
@@ -532,28 +556,33 @@ export default function ReceivablesView({
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                     <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
                         <div className="text-[10px] font-black text-gray-400 uppercase">Total Factura</div>
-                        <div className="text-lg font-black text-gray-900 dark:text-white mt-0.5">{fmtDoc(inv.total_amount, cur)}</div>
+                        <div className="text-lg font-black text-gray-900 dark:text-white mt-0.5">{invTotalPrimary}</div>
                         <div className="text-[11px] text-blue-600 font-bold">
-                            {cur === 'USD' ? fmtBs(inv.total_amount_ves) : fmtUsd(inv.total_amount_usd)}
+                            {invTotalSecondary}
                         </div>
                     </div>
                     <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
                         <div className="text-[10px] font-black text-gray-400 uppercase">Cobrado / Anticipos</div>
-                        <div className="text-lg font-black text-emerald-600 mt-0.5">{fmtDoc(inv.amount_collected, cur)}</div>
-                        <div className="text-[11px] text-gray-400">BCV Emisión: {Number(inv.exchange_rate).toFixed(4)}</div>
+                        <div className="text-lg font-black text-emerald-600 mt-0.5">{fmtView(inv.amount_collected, cur, invRate)}</div>
+                        <div className="text-[11px] text-gray-400">
+                            {isConverted && Number(inv.amount_collected || 0) > 0
+                                ? `Orig: ${formatCurrencyValue(inv.amount_collected, cur)} · `
+                                : ''}
+                            BCV Emisión: {Number(inv.exchange_rate).toFixed(4)}
+                        </div>
                     </div>
                     <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
                         <div className="text-[10px] font-black text-gray-400 uppercase">Ret. IVA Recibida</div>
-                        <div className="text-lg font-black text-purple-600 mt-0.5">{fmtDoc(inv.iva_retained, cur)}</div>
+                        <div className="text-lg font-black text-purple-600 mt-0.5">{fmtView(inv.iva_retained, cur, invRate)}</div>
                         {Number(inv.expected_iva_retention || 0) > 0 && (
-                            <div className="text-[11px] text-gray-400">Esp.: {fmtDoc(inv.expected_iva_retention, cur)}</div>
+                            <div className="text-[11px] text-gray-400">Esp.: {fmtView(inv.expected_iva_retention, cur, invRate)}</div>
                         )}
                     </div>
                     <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
                         <div className="text-[10px] font-black text-gray-400 uppercase">Ret. ISLR Recibida</div>
-                        <div className="text-lg font-black text-indigo-600 mt-0.5">{fmtDoc(inv.islr_retained, cur)}</div>
+                        <div className="text-lg font-black text-indigo-600 mt-0.5">{fmtView(inv.islr_retained, cur, invRate)}</div>
                         {Number(inv.expected_islr_retention || 0) > 0 && (
-                            <div className="text-[11px] text-gray-400">Esp.: {fmtDoc(inv.expected_islr_retention, cur)}</div>
+                            <div className="text-[11px] text-gray-400">Esp.: {fmtView(inv.expected_islr_retention, cur, invRate)}</div>
                         )}
                     </div>
                     <div className="p-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
@@ -563,8 +592,12 @@ export default function ReceivablesView({
                                 Number(inv.exchange_diff_ves || 0) >= 0 ? 'text-emerald-600' : 'text-orange-600'
                             }`}
                         >
-                            {Number(inv.exchange_diff_ves || 0) > 0 ? '+' : ''}
-                            {fmtBs(inv.exchange_diff_ves)}
+                            {canShowPrices ? (
+                                <>
+                                    {Number(inv.exchange_diff_ves || 0) > 0 ? '+' : ''}
+                                    {fmtBs(inv.exchange_diff_ves)}
+                                </>
+                            ) : '***'}
                         </div>
                         <div className="text-[11px] text-gray-400">
                             {Number(inv.exchange_diff_ves || 0) > 0
@@ -587,25 +620,29 @@ export default function ReceivablesView({
                                 Number(inv.balance_due || 0) > 0.009 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
                             }`}
                         >
-                            {fmtDoc(inv.balance_due, cur)}
+                            {fmtView(inv.balance_due, cur, invRate)}
                         </div>
                         <div className="text-[11px] font-bold text-gray-500">
-                            {Number(inv.balance_due || 0) <= 0.009 ? 'Liquidada en 0,00' : 'Abierta'}
+                            {Number(inv.balance_due || 0) <= 0.009
+                                ? 'Liquidada en 0,00'
+                                : isConverted
+                                ? `Orig: ${formatCurrencyValue(inv.balance_due, cur)}`
+                                : 'Abierta'}
                         </div>
                     </div>
                 </div>
 
                 {/* Items Table */}
                 <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 overflow-hidden shadow-sm">
-                    <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                    <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between flex-wrap gap-2">
                         <h3 className="text-sm font-black uppercase tracking-wider text-gray-800 dark:text-white">
                             Detalle de Ítems ({inv.items?.length || 0})
                         </h3>
-                        <div className="flex items-center gap-3 text-xs text-gray-500">
-                            <span>Exento: <strong>{fmtDoc(inv.subtotal_exempt, cur)}</strong></span>
-                            <span>Base: <strong>{fmtDoc(inv.subtotal_taxable, cur)}</strong></span>
-                            <span>IVA: <strong>{fmtDoc(inv.tax_amount, cur)}</strong></span>
-                            {inv.apply_igtf && <span>IGTF 3%: <strong className="text-indigo-600">{fmtDoc(inv.igtf_amount, cur)}</strong></span>}
+                        <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap">
+                            <span>Exento: <strong>{fmtView(inv.subtotal_exempt, cur, invRate)}</strong></span>
+                            <span>Base: <strong>{fmtView(inv.subtotal_taxable, cur, invRate)}</strong></span>
+                            <span>IVA: <strong>{fmtView(inv.tax_amount, cur, invRate)}</strong></span>
+                            {inv.apply_igtf && <span>IGTF 3%: <strong className="text-indigo-600">{fmtView(inv.igtf_amount, cur, invRate)}</strong></span>}
                         </div>
                     </div>
                     <div className="overflow-x-auto">
@@ -633,14 +670,14 @@ export default function ReceivablesView({
                                             </div>
                                         </td>
                                         <td className="px-6 py-3.5 text-right font-bold">{it.quantity}</td>
-                                        <td className="px-6 py-3.5 text-right font-mono">{fmtDoc(it.unit_price, cur)}</td>
+                                        <td className="px-6 py-3.5 text-right font-mono">{fmtView(it.unit_price, cur, invRate)}</td>
                                         <td className="px-6 py-3.5 text-center">
                                             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
                                                 {Number(it.tax_percentage) === 0 ? 'Exento' : `${it.tax_percentage}%`}
                                             </span>
                                         </td>
                                         <td className="px-6 py-3.5 text-right font-mono font-bold text-gray-900 dark:text-white">
-                                            {fmtDoc(it.total, cur)}
+                                            {fmtView(it.total, cur, invRate)}
                                         </td>
                                     </tr>
                                 ))}
@@ -706,19 +743,43 @@ export default function ReceivablesView({
                                             )}
                                         </div>
                                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                                            {Number(r.amount_received || 0) > 0 && (
-                                                <span className="font-bold text-gray-800 dark:text-gray-200">
-                                                    Banco: {fmtDoc(r.amount_received, r.payment_currency)} (BCV {Number(r.exchange_rate).toFixed(4)})
-                                                </span>
-                                            )}
+                                            {Number(r.amount_received || 0) > 0 && (() => {
+                                                const recCur = (r.payment_currency || 'VES').toUpperCase() === 'VES' ? 'VES' : 'USD';
+                                                const recRate = Number(r.exchange_rate || 0) || invRate;
+                                                const recDisplay =
+                                                    currency === 'VES'
+                                                        ? formatCurrencyValue(
+                                                            Number(r.amount_received_ves || 0) > 0
+                                                                ? r.amount_received_ves
+                                                                : (recCur === 'VES' ? r.amount_received : Number(r.amount_received || 0) * recRate),
+                                                            'VES'
+                                                        )
+                                                        : formatCurrencyValue(
+                                                            Number(r.amount_received_usd || 0) > 0
+                                                                ? r.amount_received_usd
+                                                                : (recCur === 'USD' ? r.amount_received : recRate > 0 ? Number(r.amount_received || 0) / recRate : 0),
+                                                            'USD'
+                                                        );
+                                                return (
+                                                    <span className="font-bold text-gray-800 dark:text-gray-200">
+                                                        Banco: {recDisplay}
+                                                        {recCur !== currency && (
+                                                            <span className="text-gray-500 font-normal">
+                                                                {' '}(Orig: {formatCurrencyValue(r.amount_received, recCur)})
+                                                            </span>
+                                                        )}
+                                                        {' '}· BCV {Number(r.exchange_rate).toFixed(4)}
+                                                    </span>
+                                                );
+                                            })()}
                                             {Number(r.iva_retention_amount || 0) > 0 && (
                                                 <span className="px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold">
-                                                    Ret. IVA: {fmtDoc(r.iva_retention_amount, cur)} · Comp. {r.iva_retention_number}
+                                                    Ret. IVA: {fmtView(r.iva_retention_amount, cur, r.exchange_rate || invRate)} · Comp. {r.iva_retention_number}
                                                 </span>
                                             )}
                                             {Number(r.islr_retention_amount || 0) > 0 && (
                                                 <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-bold">
-                                                    Ret. ISLR: {fmtDoc(r.islr_retention_amount, cur)}
+                                                    Ret. ISLR: {fmtView(r.islr_retention_amount, cur, r.exchange_rate || invRate)}
                                                 </span>
                                             )}
                                             {Math.abs(Number(r.exchange_diff_ves || 0)) >= 0.01 && (
@@ -729,13 +790,20 @@ export default function ReceivablesView({
                                                             : 'bg-orange-50 text-orange-700'
                                                     }`}
                                                 >
-                                                    Dif. Camb.: {Number(r.exchange_diff_ves) > 0 ? '+' : ''}
-                                                    {fmtBs(r.exchange_diff_ves)}
+                                                    Dif. Camb.: {canShowPrices ? `${Number(r.exchange_diff_ves) > 0 ? '+' : ''}${fmtBs(r.exchange_diff_ves)}` : '***'}
                                                 </span>
                                             )}
                                             {Number(r.overpayment_usd || 0) > 0.009 && (
                                                 <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-bold flex items-center gap-1">
-                                                    <Sparkles size={11} /> Excedente a Favor: {fmtUsd(r.overpayment_usd)}
+                                                    <Sparkles size={11} /> Excedente a Favor:{' '}
+                                                    {currency === 'VES'
+                                                        ? formatCurrencyValue(
+                                                            Number(r.overpayment_ves || 0) > 0
+                                                                ? r.overpayment_ves
+                                                                : Number(r.overpayment_usd || 0) * (Number(r.exchange_rate || 0) || invRate),
+                                                            'VES'
+                                                        )
+                                                        : formatCurrencyValue(r.overpayment_usd, 'USD')}
                                                 </span>
                                             )}
                                         </div>
@@ -911,7 +979,6 @@ export default function ReceivablesView({
         );
     }
 
-    const latestRate = Number(dashboard?.latest_bcv_rate || 1);
     const selectableDisplayed = displayedInvoices.filter(isInvoiceSelectable);
     const allDisplayedSelected =
         selectableDisplayed.length > 0 &&
@@ -933,6 +1000,12 @@ export default function ReceivablesView({
         }
         return acc + bal * latestRate;
     }, 0);
+
+    const kpiPorCobrar = fmtPair(dashboard?.total_por_cobrar_usd || 0, dashboard?.total_por_cobrar_ves || 0);
+    const kpiVencido = fmtPair(dashboard?.vencido_usd || 0, dashboard?.vencido_ves || 0);
+    const kpiPorVencer = fmtPair(dashboard?.por_vencer_7d_usd || 0, dashboard?.por_vencer_7d_ves || 0);
+    const kpiCobradoMes = fmtPair(dashboard?.cobrado_mes_usd || 0, dashboard?.cobrado_mes_ves || 0);
+    const selectedTotalPair = fmtPair(selectedTotalUsd, selectedTotalVes);
 
     // --- MAIN DASHBOARD & INVOICES LIST ---
     const activeFilterCount = [statusFilter, customerFilter, startDate, endDate, dueFilter].filter(Boolean).length;
@@ -973,16 +1046,21 @@ export default function ReceivablesView({
             {/* 4 Top KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 space-y-3">
-                    <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-900/15 flex items-center justify-center">
-                        <Wallet size={24} className="text-blue-500" />
+                    <div className="flex items-center justify-between">
+                        <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-900/15 flex items-center justify-center">
+                            <Wallet size={24} className="text-blue-500" />
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                            Ref. {currency === 'VES' ? 'Bs.' : 'USD'}
+                        </span>
                     </div>
                     <div>
-                        <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Total Por Cobrar ($ / Bs.)</div>
+                        <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Total Por Cobrar</div>
                         <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                            {fmtUsd(dashboard?.total_por_cobrar_usd || 0)}
+                            {kpiPorCobrar.primary}
                         </div>
-                        <div className="text-sm font-bold text-blue-600 dark:text-blue-400 mt-0.5">
-                            {fmtBs(dashboard?.total_por_cobrar_ves || 0)}
+                        <div className="text-xs font-bold text-blue-600 dark:text-blue-400 mt-0.5">
+                            Ref: {kpiPorCobrar.secondary}
                         </div>
                     </div>
                 </div>
@@ -1010,10 +1088,10 @@ export default function ReceivablesView({
                     <div>
                         <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Vencido (En Mora)</div>
                         <div className="text-2xl font-bold text-red-600 dark:text-red-400">
-                            {fmtUsd(dashboard?.vencido_usd || 0)}
+                            {kpiVencido.primary}
                         </div>
-                        <div className="text-sm font-bold text-red-500/80 mt-0.5">
-                            {fmtBs(dashboard?.vencido_ves || 0)}
+                        <div className="text-xs font-bold text-red-500/80 mt-0.5">
+                            Ref: {kpiVencido.secondary}
                         </div>
                     </div>
                 </div>
@@ -1041,10 +1119,10 @@ export default function ReceivablesView({
                     <div>
                         <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Por Vencer (Próx. 7 días)</div>
                         <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-                            {fmtUsd(dashboard?.por_vencer_7d_usd || 0)}
+                            {kpiPorVencer.primary}
                         </div>
-                        <div className="text-sm font-bold text-amber-600/80 mt-0.5">
-                            {fmtBs(dashboard?.por_vencer_7d_ves || 0)}
+                        <div className="text-xs font-bold text-amber-600/80 mt-0.5">
+                            Ref: {kpiPorVencer.secondary}
                         </div>
                     </div>
                 </div>
@@ -1061,10 +1139,10 @@ export default function ReceivablesView({
                     <div>
                         <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Cobrado en el Mes</div>
                         <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                            {fmtUsd(dashboard?.cobrado_mes_usd || 0)}
+                            {kpiCobradoMes.primary}
                         </div>
-                        <div className="text-sm font-bold text-emerald-600/80 mt-0.5">
-                            {fmtBs(dashboard?.cobrado_mes_ves || 0)}
+                        <div className="text-xs font-bold text-emerald-600/80 mt-0.5">
+                            Ref: {kpiCobradoMes.secondary}
                         </div>
                     </div>
                 </div>
@@ -1251,12 +1329,31 @@ export default function ReceivablesView({
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                 {displayedInvoices.map((inv) => {
                                     const cur = inv.currency || 'USD';
+                                    const invRate = Number(inv.exchange_rate || 0) || latestRate;
+                                    const isRowConverted = cur !== currency && invRate > 0;
                                     const settled =
                                         Number(inv.amount_collected || 0) +
                                         Number(inv.iva_retained || 0) +
                                         Number(inv.islr_retained || 0);
                                     const canSelect = isInvoiceSelectable(inv);
                                     const isChecked = selectedInvoiceIds.includes(inv.id);
+                                    const rowTotalPrimary =
+                                        currency === 'VES'
+                                            ? formatCurrencyValue(
+                                                Number(inv.total_amount_ves || 0) > 0
+                                                    ? inv.total_amount_ves
+                                                    : (cur === 'VES' ? inv.total_amount : Number(inv.total_amount || 0) * invRate),
+                                                'VES'
+                                            )
+                                            : formatCurrencyValue(
+                                                Number(inv.total_amount_usd || 0) > 0
+                                                    ? inv.total_amount_usd
+                                                    : (cur === 'USD' ? inv.total_amount : invRate > 0 ? Number(inv.total_amount || 0) / invRate : 0),
+                                                'USD'
+                                            );
+                                    const rowTotalSub = isRowConverted
+                                        ? `Orig: ${formatCurrencyValue(inv.total_amount, cur)}`
+                                        : `Ref: ${cur === 'USD' ? formatCurrencyValue(inv.total_amount_ves, 'VES') : formatCurrencyValue(inv.total_amount_usd, 'USD')}`;
                                     return (
                                         <tr
                                             key={inv.id}
@@ -1378,21 +1475,31 @@ export default function ReceivablesView({
                                             </td>
                                             <td className="px-6 py-4 text-right whitespace-nowrap">
                                                 <div className="font-bold text-sm text-gray-900 dark:text-white">
-                                                    {fmtDoc(inv.total_amount, cur)}
+                                                    {rowTotalPrimary}
                                                 </div>
                                                 <div className="text-[10px] text-gray-400 font-mono">
-                                                    {cur === 'USD' ? fmtBs(inv.total_amount_ves) : fmtUsd(inv.total_amount_usd)}
+                                                    {rowTotalSub}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 text-right whitespace-nowrap text-sm font-semibold text-emerald-600">
-                                                {fmtDoc(settled, cur)}
+                                                <div>{fmtView(settled, cur, invRate)}</div>
+                                                {isRowConverted && settled > 0 && (
+                                                    <div className="text-[10px] text-gray-400 font-mono font-normal">
+                                                        Orig: {formatCurrencyValue(settled, cur)}
+                                                    </div>
+                                                )}
                                             </td>
                                             <td
                                                 className={`px-6 py-4 text-right whitespace-nowrap text-sm font-black ${
                                                     Number(inv.balance_due) > 0.009 ? 'text-red-600 dark:text-red-400' : 'text-gray-400'
                                                 }`}
                                             >
-                                                {fmtDoc(inv.balance_due, cur)}
+                                                <div>{fmtView(inv.balance_due, cur, invRate)}</div>
+                                                {isRowConverted && Number(inv.balance_due || 0) > 0.009 && (
+                                                    <div className="text-[10px] text-gray-400 font-mono font-normal">
+                                                        Orig: {formatCurrencyValue(inv.balance_due, cur)}
+                                                    </div>
+                                                )}
                                             </td>
                                             <td className="px-6 py-4">
                                                 <span className={`px-3 py-1 rounded-full text-xs font-bold ${getStatusBadge(inv.status)}`}>
@@ -1604,8 +1711,8 @@ export default function ReceivablesView({
                                 )}
                             </div>
                             <div className="text-xs text-gray-300 font-mono mt-0.5">
-                                Total seleccionado: <strong className="text-white">{fmtUsd(selectedTotalUsd)}</strong> ·{' '}
-                                <span className="text-emerald-300">{fmtBs(selectedTotalVes)}</span>
+                                Total seleccionado: <strong className="text-white">{selectedTotalPair.primary}</strong> ·{' '}
+                                <span className="text-emerald-300">Ref: {selectedTotalPair.secondary}</span>
                             </div>
                         </div>
                     </div>

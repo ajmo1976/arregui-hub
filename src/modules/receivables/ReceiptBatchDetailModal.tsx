@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { inventoryApi, BACKEND_URL } from '../../services/api';
 import { toast } from 'sonner';
+import { useCurrency } from '../../contexts/CurrencyContext';
 
 interface ReceiptBatchDetailModalProps {
     batch: any;
@@ -24,11 +25,8 @@ interface ReceiptBatchDetailModalProps {
     onDeleted?: () => void;
 }
 
-const fmtUsd = (v: number) =>
-    `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtBs = (v: number) =>
     `Bs. ${Number(v || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDoc = (v: number, cur?: string) => (cur === 'VES' ? fmtBs(v) : fmtUsd(v));
 
 const formatDateOnly = (iso?: string) => {
     if (!iso) return '---';
@@ -50,11 +48,31 @@ export default function ReceiptBatchDetailModal({
     onPreviewAsset,
     onDeleted,
 }: ReceiptBatchDetailModalProps) {
+    const { currency, canShowPrices, formatDocAmount, formatCurrencyValue } = useCurrency();
     const [loadingPdf, setLoadingPdf] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const payCur = (batch.payment_currency || 'VES').toUpperCase();
+    const payCur = (batch.payment_currency || 'VES').toUpperCase() === 'VES' ? 'VES' : 'USD';
+    const batchRate = Number(batch.exchange_rate || 0);
     const apps: any[] = batch.applications || [];
+    const depositedPrimary =
+        currency === 'VES'
+            ? formatCurrencyValue(
+                Number(batch.total_amount_received_ves || 0) > 0
+                    ? batch.total_amount_received_ves
+                    : (payCur === 'VES' ? batch.total_amount_received : Number(batch.total_amount_received || 0) * batchRate),
+                'VES'
+            )
+            : formatCurrencyValue(
+                Number(batch.total_amount_received_usd || 0) > 0
+                    ? batch.total_amount_received_usd
+                    : (payCur === 'USD' ? batch.total_amount_received : batchRate > 0 ? Number(batch.total_amount_received || 0) / batchRate : 0),
+                'USD'
+            );
+    const depositedSecondary =
+        payCur !== currency
+            ? `Orig: ${formatCurrencyValue(batch.total_amount_received, payCur)}`
+            : `Ref: ${payCur === 'VES' ? formatCurrencyValue(batch.total_amount_received_usd, 'USD') : formatCurrencyValue(batch.total_amount_received_ves, 'VES')}`;
 
     const handleOpenPdf = async (download: boolean) => {
         setLoadingPdf(true);
@@ -163,10 +181,10 @@ export default function ReceiptBatchDetailModal({
                         <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
                             <div className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">Total Depositado</div>
                             <div className="text-sm font-mono font-black text-emerald-800 dark:text-emerald-200 mt-0.5">
-                                {fmtDoc(batch.total_amount_received, payCur)}
+                                {depositedPrimary}
                             </div>
                             <div className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 font-mono">
-                                {payCur === 'VES' ? fmtUsd(batch.total_amount_received_usd) : fmtBs(batch.total_amount_received_ves)}
+                                {depositedSecondary}
                             </div>
                         </div>
 
@@ -174,15 +192,22 @@ export default function ReceiptBatchDetailModal({
                             <div className="text-[10px] font-black uppercase text-gray-400">Conciliación</div>
                             {Math.abs(Number(batch.total_exchange_diff_ves || 0)) >= 0.01 ? (
                                 <div className={`text-xs font-mono font-black mt-0.5 ${Number(batch.total_exchange_diff_ves) > 0 ? 'text-emerald-600' : 'text-orange-600'}`}>
-                                    Dif: {Number(batch.total_exchange_diff_ves) > 0 ? '+' : ''}
-                                    {fmtBs(batch.total_exchange_diff_ves)}
+                                    Dif: {canShowPrices ? `${Number(batch.total_exchange_diff_ves) > 0 ? '+' : ''}${fmtBs(batch.total_exchange_diff_ves)}` : '***'}
                                 </div>
                             ) : (
                                 <div className="text-xs font-bold text-gray-500 mt-0.5">Sin dif. cambiario</div>
                             )}
                             {Number(batch.overpayment_usd || 0) > 0.009 && (
                                 <div className="text-[10px] font-black text-teal-600 flex items-center gap-1 mt-0.5">
-                                    <Sparkles size={10} /> Saldo a Favor: +{fmtUsd(batch.overpayment_usd)}
+                                    <Sparkles size={10} /> Saldo a Favor: +
+                                    {currency === 'VES'
+                                        ? formatCurrencyValue(
+                                            Number(batch.overpayment_ves || 0) > 0
+                                                ? batch.overpayment_ves
+                                                : Number(batch.overpayment_usd || 0) * batchRate,
+                                            'VES'
+                                        )
+                                        : formatCurrencyValue(batch.overpayment_usd, 'USD')}
                                 </div>
                             )}
                         </div>
@@ -209,6 +234,7 @@ export default function ReceiptBatchDetailModal({
                                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                     {apps.map((app) => {
                                         const icur = app.invoice_currency || 'USD';
+                                        const appRate = Number(app.invoice_exchange_rate || 0) || batchRate;
                                         const totalAppliedHere = Number(app.amount_applied_to_invoice || 0) + Number(app.credit_balance_used || 0);
                                         return (
                                             <tr key={app.receipt_id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40">
@@ -232,12 +258,12 @@ export default function ReceiptBatchDetailModal({
                                                     )}
                                                 </td>
                                                 <td className="px-3 py-3 text-gray-500">{formatDateOnly(app.issue_date)}</td>
-                                                <td className="px-3 py-3 text-right font-mono">{fmtDoc(app.invoice_total, icur)}</td>
+                                                <td className="px-3 py-3 text-right font-mono">{formatDocAmount(app.invoice_total, icur, appRate)}</td>
                                                 <td className="px-3 py-3">
                                                     {Number(app.iva_retention_amount || 0) > 0 ? (
                                                         <div>
                                                             <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
-                                                                {fmtDoc(app.iva_retention_amount, icur)}
+                                                                {formatDocAmount(app.iva_retention_amount, icur, appRate)}
                                                             </span>
                                                             {app.iva_retention_number && (
                                                                 <div className="text-[10px] font-mono text-gray-500">
@@ -265,11 +291,11 @@ export default function ReceiptBatchDetailModal({
                                                 </td>
                                                 <td className="px-3 py-3 text-right font-mono">
                                                     {Number(app.islr_retention_amount || 0) > 0
-                                                        ? fmtDoc(app.islr_retention_amount, icur)
+                                                        ? formatDocAmount(app.islr_retention_amount, icur, appRate)
                                                         : '---'}
                                                 </td>
                                                 <td className="px-3 py-3 text-right font-mono font-black text-gray-900 dark:text-white">
-                                                    {fmtDoc(totalAppliedHere, icur)}
+                                                    {formatDocAmount(totalAppliedHere, icur, appRate)}
                                                 </td>
                                                 <td className="px-4 py-3 text-right">
                                                     {Number(app.invoice_balance_after || 0) <= 0.009 ? (
@@ -278,7 +304,7 @@ export default function ReceiptBatchDetailModal({
                                                         </span>
                                                     ) : (
                                                         <span className="font-mono font-bold text-amber-600">
-                                                            {fmtDoc(app.invoice_balance_after, icur)}
+                                                            {formatDocAmount(app.invoice_balance_after, icur, appRate)}
                                                         </span>
                                                     )}
                                                 </td>

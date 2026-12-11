@@ -93,7 +93,7 @@ const DashboardGrid = ({ modules, onNavigate, user }: { modules: any[], onNaviga
 
 type ModuleId = 'menu' | 'dashboard' | 'events' | 'catering' | 'inventory' | 'invoices' | 'receivables' | 'fiscal_books' | 'customers' | 'logs' | 'clients' | 'suppliers' | 'settings' | 'profile';
 
-export default function App() {
+function AppContent() {
     const { user, isAuthenticated, logout } = useAuthStore();
     const [activeModule, setActiveModule] = useState<ModuleId>('menu');
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -172,12 +172,10 @@ export default function App() {
             )
         }
         return (
-            <CurrencyProvider>
-                <div className={isDarkMode ? 'dark' : ''}>
-                    <Toaster position="top-center" richColors />
-                    <LoginForm />
-                </div>
-            </CurrencyProvider>
+            <div className={isDarkMode ? 'dark' : ''}>
+                <Toaster position="top-center" richColors />
+                <LoginForm />
+            </div>
         );
     }
 
@@ -266,52 +264,49 @@ export default function App() {
 
     if (activeModule === 'menu') {
         return (
-            <CurrencyProvider>
-                <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark' : ''} bg-white dark:bg-gray-950`}>
-                    <Toaster position="top-center" richColors />
+            <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark' : ''} bg-white dark:bg-gray-950`}>
+                <Toaster position="top-center" richColors />
 
-                    <header className="bg-[#1a1c23] px-8 py-4 flex items-center justify-between shadow-lg">
-                        <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-white/10 rounded flex items-center justify-center">
-                                <UtensilsCrossed size={18} className="text-white" />
-                            </div>
-                            <span className="font-bold text-xl tracking-tight text-white">
-                                Arregui <span className="text-white/60">Hub</span>
-                            </span>
+                <header className="bg-[#1a1c23] px-8 py-4 flex items-center justify-between shadow-lg">
+                    <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 bg-white/10 rounded flex items-center justify-center">
+                            <UtensilsCrossed size={18} className="text-white" />
                         </div>
+                        <span className="font-bold text-xl tracking-tight text-white">
+                            Arregui <span className="text-white/60">Hub</span>
+                        </span>
+                    </div>
 
-                        <div className="flex items-center gap-6">
-                            {user?.is_superuser || (user?.role_name?.toLowerCase() !== 'básico' && user?.role_name?.toLowerCase() !== 'basico') ? <CurrencySwitcher variant="dark" /> : null}
-                            <button onClick={() => setIsDarkMode(!isDarkMode)} className="text-white/80 hover:text-white transition-colors">
-                                {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
-                            </button>
-                            <div className="flex items-center gap-4 border-l border-white/10 pl-6">
-                                <div className="flex flex-col items-end">
-                                    <span className="text-sm font-bold text-white leading-none">{user?.full_name}</span>
-                                    <span className="text-[10px] font-black text-white/40 uppercase tracking-widest">{user?.role_name}</span>
-                                </div>
-                                <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
-                                    <User size={20} className="text-white/40" />
-                                </div>
+                    <div className="flex items-center gap-6">
+                        {user?.is_superuser || (user?.role_name?.toLowerCase() !== 'básico' && user?.role_name?.toLowerCase() !== 'basico') ? <CurrencySwitcher variant="dark" /> : null}
+                        <button onClick={() => setIsDarkMode(!isDarkMode)} className="text-white/80 hover:text-white transition-colors">
+                            {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
+                        </button>
+                        <div className="flex items-center gap-4 border-l border-white/10 pl-6">
+                            <div className="flex flex-col items-end">
+                                <span className="text-sm font-bold text-white leading-none">{user?.full_name}</span>
+                                <span className="text-[10px] font-black text-white/40 uppercase tracking-widest">{user?.role_name}</span>
+                            </div>
+                            <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
+                                <User size={20} className="text-white/40" />
                             </div>
                         </div>
-                    </header>
+                    </div>
+                </header>
 
-                    <main className="animate-in fade-in duration-500">
-                        <DashboardGrid
-                            modules={allowedModules}
-                            onNavigate={(id) => navigateToModule(id as ModuleId)}
-                            user={user}
-                        />
-                    </main>
-                </div>
-            </CurrencyProvider>
+                <main className="animate-in fade-in duration-500">
+                    <DashboardGrid
+                        modules={allowedModules}
+                        onNavigate={(id) => navigateToModule(id as ModuleId)}
+                        user={user}
+                    />
+                </main>
+            </div>
         );
     }
 
     return (
-        <CurrencyProvider>
-            <div className={`min-h-screen flex transition-colors duration-300 ${isDarkMode ? 'dark' : ''}`}>
+        <div className={`min-h-screen flex transition-colors duration-300 ${isDarkMode ? 'dark' : ''}`}>
                 <Toaster position="top-center" richColors />
 
                 <motion.aside
@@ -432,6 +427,13 @@ export default function App() {
                     </AnimatePresence>
                 </main>
             </div>
+    );
+}
+
+export default function App() {
+    return (
+        <CurrencyProvider>
+            <AppContent />
         </CurrencyProvider>
     );
 }

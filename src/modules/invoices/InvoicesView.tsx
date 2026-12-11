@@ -61,26 +61,26 @@ interface InvoicesViewProps {
 }
 
 export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }: InvoicesViewProps = {}) {
-    const { canShowPrices } = useCurrency();
+    const { currency, exchangeRate, canShowPrices, convertDocAmount, formatDocAmount, formatCurrencyValue } = useCurrency();
 
     // Format exact invoice/note amount in its own native currency (USD or VES) without forced conversion
-    const formatDocCurrency = (amount: number, currency?: string | null) =>
-        currency === 'VES'
+    const formatDocCurrency = (amount: number, docCurrency?: string | null) =>
+        docCurrency === 'VES'
             ? `Bs. ${Number(amount || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
             : `$${Number(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-    const formatDualKpi = (usdVal: number, vesVal: number, hasUsd: boolean, hasVes: boolean): { primary: string; secondary?: string } => {
+    const formatRefKpi = (usdVal: number, vesVal: number): { primary: string; secondary?: string } => {
         if (!canShowPrices) return { primary: '***' };
-        if (hasUsd && hasVes) {
+        if (currency === 'VES') {
             return {
-                primary: formatDocCurrency(usdVal, 'USD'),
-                secondary: formatDocCurrency(vesVal, 'VES'),
+                primary: formatCurrencyValue(vesVal, 'VES'),
+                secondary: `Ref: ${formatCurrencyValue(usdVal, 'USD')}`,
             };
         }
-        if (hasVes && !hasUsd) {
-            return { primary: formatDocCurrency(vesVal, 'VES') };
-        }
-        return { primary: formatDocCurrency(usdVal, 'USD') };
+        return {
+            primary: formatCurrencyValue(usdVal, 'USD'),
+            secondary: `Ref: ${formatCurrencyValue(vesVal, 'VES')}`,
+        };
     };
 
     const [activeTab, setActiveTab] = useState<MainTab>('invoices');
@@ -839,38 +839,61 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
         ? searchedInvoices.filter(p => (Number(p.total_amount || 0) - Number(p.amount_paid || 0)) > 0.009)
         : searchedInvoices;
 
-    // Invoice KPIs separated strictly by native currency (USD vs VES) — zero distortion
-    const usdInvoices = searchedInvoices.filter(p => (p.currency || 'USD') !== 'VES');
-    const vesInvoices = searchedInvoices.filter(p => p.currency === 'VES');
+    // Consolidated referential Invoice KPIs in USD & VES (using each invoice's BCV rate or active system BCV rate)
+    const totalFacturadoUsd = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.total_amount || 0), p.currency, p.exchange_rate, 'USD'),
+        0
+    );
+    const totalPagadoUsd = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.amount_paid || 0), p.currency, p.exchange_rate, 'USD'),
+        0
+    );
+    const totalPorPagarUsd = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Math.max(0, Number(p.total_amount || 0) - Number(p.amount_paid || 0)), p.currency, p.exchange_rate, 'USD'),
+        0
+    );
 
-    const totalFacturadoUsd = usdInvoices.reduce((acc, p) => acc + Number(p.total_amount || 0), 0);
-    const totalPagadoUsd = usdInvoices.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0);
-    const totalPorPagarUsd = Math.max(0, totalFacturadoUsd - totalPagadoUsd);
+    const totalFacturadoVes = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.total_amount || 0), p.currency, p.exchange_rate, 'VES'),
+        0
+    );
+    const totalPagadoVes = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.amount_paid || 0), p.currency, p.exchange_rate, 'VES'),
+        0
+    );
+    const totalPorPagarVes = searchedInvoices.reduce(
+        (acc, p) => acc + convertDocAmount(Math.max(0, Number(p.total_amount || 0) - Number(p.amount_paid || 0)), p.currency, p.exchange_rate, 'VES'),
+        0
+    );
 
-    const totalFacturadoVes = vesInvoices.reduce((acc, p) => acc + Number(p.total_amount || 0), 0);
-    const totalPagadoVes = vesInvoices.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0);
-    const totalPorPagarVes = Math.max(0, totalFacturadoVes - totalPagadoVes);
+    const kpiFacturado = formatRefKpi(totalFacturadoUsd, totalFacturadoVes);
+    const kpiPagado = formatRefKpi(totalPagadoUsd, totalPagadoVes);
+    const kpiPorPagar = formatRefKpi(totalPorPagarUsd, totalPorPagarVes);
 
-    const kpiFacturado = formatDualKpi(totalFacturadoUsd, totalFacturadoVes, usdInvoices.length > 0, vesInvoices.length > 0);
-    const kpiPagado = formatDualKpi(totalPagadoUsd, totalPagadoVes, usdInvoices.length > 0, vesInvoices.length > 0);
-    const kpiPorPagar = formatDualKpi(totalPorPagarUsd, totalPorPagarVes, usdInvoices.length > 0, vesInvoices.length > 0);
-
-    // Delivery Note KPIs separated strictly by native currency
+    // Consolidated referential Delivery Note KPIs
     const pendingNotes = searchedNotes.filter(isPendingNote);
     const invoicedNotes = searchedNotes.filter(p => !isPendingNote(p));
-    const pendingNotesUsd = pendingNotes.filter(p => (p.currency || 'USD') !== 'VES');
-    const pendingNotesVes = pendingNotes.filter(p => p.currency === 'VES');
-    const kpiPendingNotesAmount = formatDualKpi(
-        pendingNotesUsd.reduce((acc, p) => acc + Number(p.total_amount || 0), 0),
-        pendingNotesVes.reduce((acc, p) => acc + Number(p.total_amount || 0), 0),
-        pendingNotesUsd.length > 0,
-        pendingNotesVes.length > 0
+    const pendingNotesTotalUsd = pendingNotes.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.total_amount || 0), p.currency, p.exchange_rate, 'USD'),
+        0
     );
+    const pendingNotesTotalVes = pendingNotes.reduce(
+        (acc, p) => acc + convertDocAmount(Number(p.total_amount || 0), p.currency, p.exchange_rate, 'VES'),
+        0
+    );
+    const kpiPendingNotesAmount = formatRefKpi(pendingNotesTotalUsd, pendingNotesTotalVes);
 
     // Selected notes summary
     const selectedNotesObjects = allDeliveryNotes.filter(n => selectedNoteIds.includes(n.id));
     const selectedNotesTotal = selectedNotesObjects.reduce((acc, n) => acc + Number(n.total_amount || 0), 0);
     const selectedNotesCurrency = selectedNotesObjects[0]?.currency || 'USD';
+    const selectedNotesRefDisplay = formatCurrencyValue(
+        selectedNotesObjects.reduce(
+            (acc, n) => acc + convertDocAmount(Number(n.total_amount || 0), n.currency, n.exchange_rate, currency),
+            0
+        ),
+        currency
+    );
 
     // Consolidation modal live fiscal totals
     const consolidateExemptTotal = consolidateItems
@@ -1617,8 +1640,12 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
         const canConvertSingleNote = isPendingNote(selectedInvoice);
         const linkedNotes: any[] = selectedInvoice.linked_delivery_notes || [];
         const expenseItems: any[] = selectedInvoice.expense_items || [];
-        const invCur = selectedInvoice.currency || 'USD';
+        const invCur = (selectedInvoice.currency || 'USD').toUpperCase() === 'VES' ? 'VES' : 'USD';
         const fmtOrigDetail = (val: number) => formatDocCurrency(val, invCur);
+        const detailBcvRate = Number(selectedInvoice.exchange_rate || 0);
+        const effectiveDetailRate = detailBcvRate > 0 ? detailBcvRate : exchangeRate;
+        const isDetailConverted = invCur !== currency && effectiveDetailRate > 0;
+        const fmtViewDetail = (val: number) => formatDocAmount(val, invCur, effectiveDetailRate);
 
         // Compute faithful fiscal breakdown (Subtotal, Exento, Base Imponible, IVA) for both Inventory & Expense invoices
         const storedExempt = Number(selectedInvoice.subtotal_exempt || 0);
@@ -1649,7 +1676,6 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
         const detailGrossTotal = (detailSubtotal > 0 || detailTax > 0)
             ? Math.round((detailSubtotal + detailTax) * 100) / 100
             : invTotal;
-        const detailBcvRate = Number(selectedInvoice.exchange_rate || 0);
 
         return (
             <div className="w-full h-[calc(100vh-73px)] bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden animate-in fade-in duration-200">
@@ -1679,6 +1705,14 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                     }`}>
                                     {invCur === 'VES' ? 'Bs. (VES)' : 'USD ($)'}
                                 </span>
+                                {isDetailConverted && (
+                                    <span
+                                        className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                                        title={`Visualización referencial en ${currency === 'VES' ? 'Bs.' : 'USD'} con tasa BCV ${effectiveDetailRate.toFixed(4)}`}
+                                    >
+                                        Ref. en {currency === 'VES' ? 'Bs.' : 'USD'} · Tasa {effectiveDetailRate.toFixed(4)}
+                                    </span>
+                                )}
                                 {isExpense && (
                                     <span className="px-3 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
                                         Gasto / Servicio · {selectedInvoice.expense_category || 'General'}
@@ -1857,11 +1891,16 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                     {isNote ? 'Total Nota de Entrega' : 'Total Factura'}
                                 </div>
                                 <div className="text-2xl font-black text-gray-900 dark:text-white">
-                                    {canShowPrices ? fmtOrigDetail(isNote ? invTotal : detailGrossTotal) : '***'}
+                                    {canShowPrices ? fmtViewDetail(isNote ? invTotal : detailGrossTotal) : '***'}
                                 </div>
+                                {canShowPrices && isDetailConverted && (
+                                    <div className="text-[11px] font-mono text-gray-400">
+                                        Orig: {fmtOrigDetail(isNote ? invTotal : detailGrossTotal)}
+                                    </div>
+                                )}
                                 {!isNote && canShowPrices && detailTotalRet > 0 && (
                                     <div className="text-[11px] font-bold text-red-600 dark:text-red-400">
-                                        Menos Retención: -{fmtOrigDetail(detailTotalRet)}
+                                        Menos Retención: -{fmtViewDetail(detailTotalRet)}
                                     </div>
                                 )}
                                 {!isNote && selectedInvoice.iva_retention_number && (
@@ -1877,21 +1916,33 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                 {!isNote && detailTotalRet > 0 ? (
                                     <>
                                         <div className="text-2xl font-black text-primary">
-                                            {canShowPrices ? fmtOrigDetail(invTotal) : '***'}
+                                            {canShowPrices ? fmtViewDetail(invTotal) : '***'}
                                         </div>
+                                        {canShowPrices && isDetailConverted && (
+                                            <div className="text-[11px] font-mono text-gray-400">
+                                                Orig: {fmtOrigDetail(invTotal)}
+                                            </div>
+                                        )}
                                         <div className="text-[11px] font-semibold text-green-600 dark:text-green-400">
-                                            Pagado: {canShowPrices ? fmtOrigDetail(invPaid) : '***'}
+                                            Pagado: {canShowPrices ? fmtViewDetail(invPaid) : '***'}
                                         </div>
-                                        {invCur === 'USD' && detailBcvRate > 0 && canShowPrices && (
+                                        {invCur === 'USD' && currency === 'USD' && detailBcvRate > 0 && canShowPrices && (
                                             <div className="text-[10px] font-bold text-blue-700 dark:text-blue-300">
                                                 ≈ {formatDocCurrency(invTotal * detailBcvRate, 'VES')} (BCV)
                                             </div>
                                         )}
                                     </>
                                 ) : (
-                                    <div className="text-2xl font-black text-green-600 dark:text-green-400">
-                                        {canShowPrices ? fmtOrigDetail(invPaid) : '***'}
-                                    </div>
+                                    <>
+                                        <div className="text-2xl font-black text-green-600 dark:text-green-400">
+                                            {canShowPrices ? fmtViewDetail(invPaid) : '***'}
+                                        </div>
+                                        {canShowPrices && isDetailConverted && invPaid > 0 && (
+                                            <div className="text-[11px] font-mono text-gray-400">
+                                                Orig: {fmtOrigDetail(invPaid)}
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </div>
                             <div className="bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm space-y-1">
@@ -1899,9 +1950,14 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                     {invDue > 0.009 ? 'Saldo a Depositar' : 'Saldo Por Pagar'}
                                 </div>
                                 <div className={`text-2xl font-black ${invDue > 0.009 ? 'text-red-600 dark:text-red-400' : 'text-gray-400'}`}>
-                                    {canShowPrices ? fmtOrigDetail(invDue) : '***'}
+                                    {canShowPrices ? fmtViewDetail(invDue) : '***'}
                                 </div>
-                                {invDue > 0.009 && invCur === 'USD' && detailBcvRate > 0 && canShowPrices && (
+                                {invDue > 0.009 && isDetailConverted && canShowPrices && (
+                                    <div className="text-[11px] font-mono text-gray-400">
+                                        Orig: {fmtOrigDetail(invDue)}
+                                    </div>
+                                )}
+                                {invDue > 0.009 && invCur === 'USD' && currency === 'USD' && detailBcvRate > 0 && canShowPrices && (
                                     <div className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
                                         ≈ {formatDocCurrency(invDue * detailBcvRate, 'VES')} (BCV)
                                     </div>
@@ -1949,7 +2005,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                 <div className="flex items-center gap-4">
                                                     {canShowPrices && (
                                                         <span className="font-bold text-sm text-gray-900 dark:text-white">
-                                                            {formatDocCurrency(Number(note.total_amount || 0), note.currency || invCur)}
+                                                            {formatDocAmount(Number(note.total_amount || 0), note.currency || invCur, note.exchange_rate || effectiveDetailRate)}
                                                         </span>
                                                     )}
                                                     {noteUrl ? (
@@ -1979,26 +2035,26 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                     <div className="flex flex-wrap items-center gap-6">
                                         <div>
                                             <div className="text-gray-400 font-bold uppercase text-[10px]">Subtotal (sin IVA)</div>
-                                            <div className="font-bold text-gray-900 dark:text-white text-sm">{fmtOrigDetail(detailSubtotal)}</div>
+                                            <div className="font-bold text-gray-900 dark:text-white text-sm">{fmtViewDetail(detailSubtotal)}</div>
                                         </div>
                                         <div className="h-7 w-px bg-gray-100 dark:bg-gray-700 hidden sm:block" />
                                         <div>
                                             <div className="text-gray-400 font-bold uppercase text-[10px]">Exento (0%)</div>
-                                            <div className="font-bold text-emerald-700 dark:text-emerald-400">{fmtOrigDetail(detailExempt)}</div>
+                                            <div className="font-bold text-emerald-700 dark:text-emerald-400">{fmtViewDetail(detailExempt)}</div>
                                         </div>
                                         <div>
                                             <div className="text-gray-400 font-bold uppercase text-[10px]">Base Imponible</div>
-                                            <div className="font-bold text-gray-800 dark:text-gray-200">{fmtOrigDetail(detailTaxable)}</div>
+                                            <div className="font-bold text-gray-800 dark:text-gray-200">{fmtViewDetail(detailTaxable)}</div>
                                         </div>
                                         <div>
                                             <div className="text-gray-400 font-bold uppercase text-[10px]">IVA</div>
-                                            <div className="font-bold text-blue-600 dark:text-blue-400 text-sm">{fmtOrigDetail(detailTax)}</div>
+                                            <div className="font-bold text-blue-600 dark:text-blue-400 text-sm">{fmtViewDetail(detailTax)}</div>
                                         </div>
                                         <div className="h-7 w-px bg-gray-100 dark:bg-gray-700 hidden sm:block" />
                                         <div>
                                             <div className="text-gray-400 font-bold uppercase text-[10px]">Total Factura</div>
                                             <div className={`font-black text-sm ${detailTotalRet > 0 ? 'text-gray-900 dark:text-white' : 'text-primary'}`}>
-                                                {fmtOrigDetail(detailGrossTotal)}
+                                                {fmtViewDetail(detailGrossTotal)}
                                             </div>
                                         </div>
                                         {detailIvaRet > 0 && (
@@ -2006,7 +2062,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                 <div className="text-gray-400 font-bold uppercase text-[10px]">
                                                     Retención IVA{Number(selectedInvoice.iva_retention_percentage || 0) > 0 ? ` (${Number(selectedInvoice.iva_retention_percentage)}%)` : ''}
                                                 </div>
-                                                <div className="font-bold text-red-600 dark:text-red-400">-{fmtOrigDetail(detailIvaRet)}</div>
+                                                <div className="font-bold text-red-600 dark:text-red-400">-{fmtViewDetail(detailIvaRet)}</div>
                                             </div>
                                         )}
                                         {detailIvaRet > 0 && (
@@ -2026,13 +2082,13 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                         {detailIslrRet > 0 && (
                                             <div>
                                                 <div className="text-gray-400 font-bold uppercase text-[10px]">Retención ISLR</div>
-                                                <div className="font-bold text-red-600 dark:text-red-400">-{fmtOrigDetail(detailIslrRet)}</div>
+                                                <div className="font-bold text-red-600 dark:text-red-400">-{fmtViewDetail(detailIslrRet)}</div>
                                             </div>
                                         )}
                                         {detailTotalRet > 0 && (
                                             <div>
                                                 <div className="text-gray-400 font-bold uppercase text-[10px]">Neto a Pagar</div>
-                                                <div className="font-black text-primary text-sm">{fmtOrigDetail(invTotal)}</div>
+                                                <div className="font-black text-primary text-sm">{fmtViewDetail(invTotal)}</div>
                                             </div>
                                         )}
                                         {detailBcvRate > 0 && (
@@ -2099,7 +2155,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                 <tr key={idx} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
                                                     <td className="px-6 py-3.5 font-semibold text-gray-900 dark:text-white">{it.description}</td>
                                                     <td className="px-6 py-3.5 text-right font-bold text-gray-800 dark:text-gray-200">{it.quantity}</td>
-                                                    {canShowPrices && <td className="px-6 py-3.5 text-right text-gray-600 dark:text-gray-300">{fmtOrigDetail(it.unit_price)}</td>}
+                                                    {canShowPrices && <td className="px-6 py-3.5 text-right text-gray-600 dark:text-gray-300">{fmtViewDetail(it.unit_price)}</td>}
                                                     {canShowPrices && (
                                                         <td className="px-6 py-3.5 text-right">
                                                             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${Number(it.tax_percentage || 0) === 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
@@ -2122,7 +2178,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                             )}
                                                         </td>
                                                     )}
-                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{fmtOrigDetail(it.total)}</td>}
+                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{fmtViewDetail(it.total)}</td>}
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -2168,8 +2224,8 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         </span>
                                                     </td>
                                                     <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{it.quantity}</td>
-                                                    {canShowPrices && <td className="px-6 py-3.5 text-right text-gray-600 dark:text-gray-300">{fmtOrigDetail(Number(it.cost_at_time || 0))}</td>}
-                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-semibold text-gray-800 dark:text-gray-200">{fmtOrigDetail(sub)}</td>}
+                                                    {canShowPrices && <td className="px-6 py-3.5 text-right text-gray-600 dark:text-gray-300">{fmtViewDetail(Number(it.cost_at_time || 0))}</td>}
+                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-semibold text-gray-800 dark:text-gray-200">{fmtViewDetail(sub)}</td>}
                                                     {canShowPrices && (
                                                         <td className="px-6 py-3.5 text-right whitespace-nowrap">
                                                             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${pct === 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
@@ -2177,7 +2233,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                             </span>
                                                         </td>
                                                     )}
-                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{fmtOrigDetail(lineTotal)}</td>}
+                                                    {canShowPrices && <td className="px-6 py-3.5 text-right font-bold text-gray-900 dark:text-white">{fmtViewDetail(lineTotal)}</td>}
                                                 </tr>
                                             );
                                         })}
@@ -2189,7 +2245,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                     Subtotal (sin impuestos):
                                                 </td>
                                                 <td colSpan={2} className="px-6 py-2 text-right font-bold text-gray-900 dark:text-white">
-                                                    {fmtOrigDetail(detailSubtotal)}
+                                                    {fmtViewDetail(detailSubtotal)}
                                                 </td>
                                             </tr>
                                             {detailExempt > 0 && (
@@ -2198,7 +2254,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         Exento IVA (0%):
                                                     </td>
                                                     <td colSpan={2} className="px-6 py-1 text-right font-semibold text-emerald-700 dark:text-emerald-400">
-                                                        {fmtOrigDetail(detailExempt)}
+                                                        {fmtViewDetail(detailExempt)}
                                                     </td>
                                                 </tr>
                                             )}
@@ -2208,7 +2264,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         Base Imponible (Sujeto a IVA):
                                                     </td>
                                                     <td colSpan={2} className="px-6 py-1 text-right font-semibold text-gray-700 dark:text-gray-300">
-                                                        {fmtOrigDetail(detailTaxable)}
+                                                        {fmtViewDetail(detailTaxable)}
                                                     </td>
                                                 </tr>
                                             )}
@@ -2217,7 +2273,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                     IVA:
                                                 </td>
                                                 <td colSpan={2} className="px-6 py-1.5 text-right font-bold text-blue-700 dark:text-blue-400">
-                                                    {fmtOrigDetail(detailTax)}
+                                                    {fmtViewDetail(detailTax)}
                                                 </td>
                                             </tr>
                                             <tr className="border-t border-gray-200 dark:border-gray-700 text-sm">
@@ -2225,7 +2281,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                     Total {selectedInvoice.document_type || 'Factura'}:
                                                 </td>
                                                 <td colSpan={2} className={`px-6 py-2.5 text-right font-black ${detailTotalRet > 0 ? 'text-gray-900 dark:text-white text-sm' : 'text-primary text-base'}`}>
-                                                    {fmtOrigDetail(detailGrossTotal)}
+                                                    {fmtViewDetail(detailGrossTotal)}
                                                 </td>
                                             </tr>
                                             {detailIvaRet > 0 && (
@@ -2234,7 +2290,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         Menos: Retención IVA:
                                                     </td>
                                                     <td colSpan={2} className="px-6 py-1 text-right font-bold text-red-600 dark:text-red-400">
-                                                        -{fmtOrigDetail(detailIvaRet)}
+                                                        -{fmtViewDetail(detailIvaRet)}
                                                     </td>
                                                 </tr>
                                             )}
@@ -2244,7 +2300,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         Menos: Retención ISLR:
                                                     </td>
                                                     <td colSpan={2} className="px-6 py-1 text-right font-bold text-red-600 dark:text-red-400">
-                                                        -{fmtOrigDetail(detailIslrRet)}
+                                                        -{fmtViewDetail(detailIslrRet)}
                                                     </td>
                                                 </tr>
                                             )}
@@ -2254,7 +2310,7 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         Neto a Pagar:
                                                     </td>
                                                     <td colSpan={2} className="px-6 py-2.5 text-right font-black text-primary text-base">
-                                                        {fmtOrigDetail(invTotal)}
+                                                        {fmtViewDetail(invTotal)}
                                                     </td>
                                                 </tr>
                                             )}
@@ -2326,7 +2382,22 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                             )}
                                                         </td>
                                                         <td className="px-6 py-3.5 text-right font-bold text-green-600 dark:text-green-400 whitespace-nowrap">
-                                                            {canShowPrices ? formatDocCurrency(Number(pay.amount || 0), pay.currency || invCur) : '***'}
+                                                            {(() => {
+                                                                if (!canShowPrices) return '***';
+                                                                const payCur = (pay.currency || invCur).toUpperCase() === 'VES' ? 'VES' : 'USD';
+                                                                const payRate = Number(pay.exchange_rate || 0) || effectiveDetailRate;
+                                                                const payConverted = payCur !== currency && payRate > 0;
+                                                                return (
+                                                                    <div>
+                                                                        <div>{formatDocAmount(Number(pay.amount || 0), payCur, payRate)}</div>
+                                                                        {payConverted && (
+                                                                            <div className="text-[10px] font-mono font-normal text-gray-400">
+                                                                                Orig: {formatDocCurrency(Number(pay.amount || 0), payCur)}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })()}
                                                         </td>
                                                         <td className="px-6 py-3.5 text-right whitespace-nowrap">
                                                             <div className="inline-flex items-center gap-1.5">
@@ -2905,7 +2976,13 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                 {selectedNoteIds.length} Nota{selectedNoteIds.length === 1 ? '' : 's'} de Entrega seleccionada{selectedNoteIds.length === 1 ? '' : 's'}
                             </div>
                             <div className="text-xs text-gray-600 dark:text-gray-300">
-                                Proveedor: <strong>{selectedNotesObjects[0]?.provider?.name}</strong> · Subtotal notas: <strong>{formatDocCurrency(selectedNotesTotal, selectedNotesCurrency)}</strong>
+                                Proveedor: <strong>{selectedNotesObjects[0]?.provider?.name}</strong> · Subtotal notas:{' '}
+                                <strong>{selectedNotesRefDisplay}</strong>
+                                {selectedNotesCurrency !== currency && (
+                                    <span className="text-gray-500">
+                                        {' '}(Orig: {formatDocCurrency(selectedNotesTotal, selectedNotesCurrency)})
+                                    </span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -3002,6 +3079,9 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                         const total = Number(p.total_amount || 0);
                                         const paid = Number(p.amount_paid || 0);
                                         const due = Math.max(0, total - paid);
+                                        const pCur = (p.currency || 'USD').toUpperCase() === 'VES' ? 'VES' : 'USD';
+                                        const pRate = Number(p.exchange_rate || 0) || exchangeRate;
+                                        const isRowConverted = pCur !== currency && pRate > 0;
                                         const notesCount = p.linked_delivery_notes?.length || 0;
                                         const isExpenseRow = p.purchase_type === 'Gasto / Servicio';
                                         const lineCount = isExpenseRow ? (p.expense_items?.length ?? 0) : (p.items?.length ?? 0);
@@ -3057,23 +3137,38 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                 </td>
                                                 {canShowPrices && (
                                                     <td className="px-6 py-4 text-right whitespace-nowrap">
-                                                        <div className="font-bold text-sm text-gray-900 dark:text-white">{formatDocCurrency(total, p.currency)}</div>
+                                                        <div className="font-bold text-sm text-gray-900 dark:text-white">{formatDocAmount(total, pCur, pRate)}</div>
+                                                        {isRowConverted && (
+                                                            <div className="text-[10px] font-mono text-gray-400">
+                                                                Orig: {formatDocCurrency(total, pCur)}
+                                                            </div>
+                                                        )}
                                                         {(Number(p.subtotal_exempt || 0) > 0 || Number(p.subtotal_taxable || 0) > 0 || Number(p.tax_amount || 0) > 0) && (
                                                             <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                                                                Sub: {formatDocCurrency(Number(p.subtotal_exempt || 0) + Number(p.subtotal_taxable || 0), p.currency)}
-                                                                {' · '}IVA: {formatDocCurrency(Number(p.tax_amount || 0), p.currency)}
+                                                                Sub: {formatDocAmount(Number(p.subtotal_exempt || 0) + Number(p.subtotal_taxable || 0), pCur, pRate)}
+                                                                {' · '}IVA: {formatDocAmount(Number(p.tax_amount || 0), pCur, pRate)}
                                                             </div>
                                                         )}
                                                     </td>
                                                 )}
                                                 {canShowPrices && (
                                                     <td className="px-6 py-4 text-right text-sm font-semibold text-green-600 dark:text-green-400 whitespace-nowrap">
-                                                        {formatDocCurrency(paid, p.currency)}
+                                                        <div>{formatDocAmount(paid, pCur, pRate)}</div>
+                                                        {isRowConverted && paid > 0 && (
+                                                            <div className="text-[10px] font-mono font-normal text-gray-400">
+                                                                Orig: {formatDocCurrency(paid, pCur)}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                 )}
                                                 {canShowPrices && (
                                                     <td className={`px-6 py-4 text-right text-sm font-bold whitespace-nowrap ${due > 0.009 ? 'text-red-600 dark:text-red-400' : 'text-gray-400'}`}>
-                                                        {formatDocCurrency(due, p.currency)}
+                                                        <div>{formatDocAmount(due, pCur, pRate)}</div>
+                                                        {isRowConverted && due > 0.009 && (
+                                                            <div className="text-[10px] font-mono font-normal text-gray-400">
+                                                                Orig: {formatDocCurrency(due, pCur)}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                 )}
                                                 <td className="px-6 py-4">
@@ -3238,11 +3333,21 @@ export default function InvoicesView({ initialSelectedPurchaseId, onClearRoute }
                                                         {n.items?.length ?? 0}
                                                     </span>
                                                 </td>
-                                                {canShowPrices && (
-                                                    <td className="px-6 py-4 text-right font-bold text-sm text-gray-900 dark:text-white whitespace-nowrap">
-                                                        {formatDocCurrency(Number(n.total_amount || 0), n.currency)}
-                                                    </td>
-                                                )}
+                                                {canShowPrices && (() => {
+                                                    const nCur = (n.currency || 'USD').toUpperCase() === 'VES' ? 'VES' : 'USD';
+                                                    const nRate = Number(n.exchange_rate || 0) || exchangeRate;
+                                                    const isNoteConverted = nCur !== currency && nRate > 0;
+                                                    return (
+                                                        <td className="px-6 py-4 text-right font-bold text-sm text-gray-900 dark:text-white whitespace-nowrap">
+                                                            <div>{formatDocAmount(Number(n.total_amount || 0), nCur, nRate)}</div>
+                                                            {isNoteConverted && (
+                                                                <div className="text-[10px] font-mono font-normal text-gray-400">
+                                                                    Orig: {formatDocCurrency(Number(n.total_amount || 0), nCur)}
+                                                                </div>
+                                                            )}
+                                                        </td>
+                                                    );
+                                                })()}
                                                 <td className="px-6 py-4">
                                                     <span className={`px-3 py-1 rounded-full text-xs font-bold ${getStatusBadge(pending ? 'Pendiente de Facturar' : 'Facturada')}`}>
                                                         {pending ? 'Pendiente de Facturar' : 'Facturada'}

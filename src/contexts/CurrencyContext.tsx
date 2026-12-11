@@ -3,7 +3,7 @@ import { inventoryApi } from '../services/api';
 
 import { useAuthStore } from '../hooks/useAuth';
 
-type Currency = 'USD' | 'VES';
+export type Currency = 'USD' | 'VES';
 
 interface CurrencyContextType {
     currency: Currency;
@@ -11,6 +11,19 @@ interface CurrencyContextType {
     setCurrency: (currency: Currency) => void;
     formatPrice: (amountUSD: number, forceDisplay?: Currency) => string;
     convertPrice: (amountUSD: number) => number;
+    convertDocAmount: (
+        amount: number,
+        docCurrency?: string | null,
+        docRate?: number | null,
+        targetCurrency?: Currency
+    ) => number;
+    formatDocAmount: (
+        amount: number,
+        docCurrency?: string | null,
+        docRate?: number | null,
+        targetCurrency?: Currency
+    ) => string;
+    formatCurrencyValue: (amount: number, targetCurrency?: Currency) => string;
     isLoading: boolean;
     canShowPrices: boolean;
     refreshRate: () => Promise<void>;
@@ -83,6 +96,63 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
     };
 
+    const formatCurrencyValue = (amount: number, targetCurrency?: Currency) => {
+        if (!canShowPrices) return '***';
+        const cur = targetCurrency || currency;
+        const val = Number(amount || 0);
+        if (cur === 'VES') {
+            return `Bs. ${val.toLocaleString('es-VE', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            })}`;
+        }
+        return `$${val.toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        })}`;
+    };
+
+    const convertDocAmount = (
+        amount: number,
+        docCurrency?: string | null,
+        docRate?: number | null,
+        targetCurrency?: Currency
+    ) => {
+        if (!canShowPrices) return 0;
+        const val = Number(amount || 0);
+        const src: Currency = (docCurrency || 'USD').toUpperCase() === 'VES' ? 'VES' : 'USD';
+        const dst: Currency = targetCurrency || currency;
+        if (src === dst) return val;
+
+        const effectiveRate = Number(docRate || 0) > 0 ? Number(docRate) : Number(exchangeRate || 0);
+        if (effectiveRate <= 0) return 0;
+
+        return src === 'USD' ? val * effectiveRate : val / effectiveRate;
+    };
+
+    const formatDocAmount = (
+        amount: number,
+        docCurrency?: string | null,
+        docRate?: number | null,
+        targetCurrency?: Currency
+    ) => {
+        if (!canShowPrices) return '***';
+        const val = Number(amount || 0);
+        const src: Currency = (docCurrency || 'USD').toUpperCase() === 'VES' ? 'VES' : 'USD';
+        const dst: Currency = targetCurrency || currency;
+        if (src === dst) {
+            return formatCurrencyValue(val, src);
+        }
+
+        const effectiveRate = Number(docRate || 0) > 0 ? Number(docRate) : Number(exchangeRate || 0);
+        if (effectiveRate <= 0) {
+            return formatCurrencyValue(val, src);
+        }
+
+        const converted = src === 'USD' ? val * effectiveRate : val / effectiveRate;
+        return formatCurrencyValue(converted, dst);
+    };
+
     return (
         <CurrencyContext.Provider value={{
             currency,
@@ -90,6 +160,9 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setCurrency,
             formatPrice,
             convertPrice,
+            convertDocAmount,
+            formatDocAmount,
+            formatCurrencyValue,
             isLoading,
             canShowPrices,
             refreshRate
